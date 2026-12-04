@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>GLOAMFIELD</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- LOADING PROGRESS OVERLAY -->
+  <div id="loading-overlay" class="overlay">
+    <div class="loading-card">
+      <h2>GLOAMFIELD</h2>
+      <p id="loading-label">Preparing sunlit meadow...</p>
+      <div class="progress-track">
+        <div id="loading-bar" class="progress-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOBBY OVERLAY -->
+  <div id="lobby-overlay" class="overlay hidden">
+    <div class="lobby-card">
+      <div class="logo-wrap">
+        <h1>GLOAMFIELD</h1>
+        <p class="subtitle">Sunlit Meadow Wizard PvP</p>
+      </div>
+
+      <div id="lobby-home" class="lobby-section">
+        <label class="field-label" for="player-name">Wizard Name</label>
+        <input id="player-name" type="text" maxlength="16" placeholder="Alden the Ash" autocomplete="off" />
+
+        <div class="lobby-grid">
+          <div class="panel">
+            <h3>Host a Meadow</h3>
+            <label class="field-label" for="kill-target">Kill Target: <span id="kill-target-val">15</span></label>
+            <input id="kill-target" type="range" min="3" max="50" value="15" />
+            <button id="btn-create" class="btn primary">Create Room</button>
+          </div>
+
+          <div class="panel">
+            <h3>Join by Code</h3>
+            <label class="field-label" for="room-code-input">4-Letter Code</label>
+            <input id="room-code-input" type="text" maxlength="4" placeholder="GLOA" autocomplete="off" />
+            <button id="btn-join" class="btn secondary">Join Room</button>
+          </div>
+        </div>
+
+        <div class="lobby-footer">
+          <button id="btn-debug-solo" class="btn ghost">Solo Practice (?debug)</button>
+        </div>
+        <p id="lobby-error" class="error-text"></p>
+      </div>
+
+      <div id="lobby-room" class="lobby-section hidden">
+        <div class="room-header">
+          <div>
+            <span class="muted">Room Code</span>
+            <div class="room-code-row">
+              <strong id="room-code-display">----</strong>
+              <button id="btn-copy-link" class="btn small">Copy Invite Link</button>
+            </div>
+          </div>
+          <div id="host-target-box">
+            <label class="field-label" for="room-kill-target">Kill Target: <span id="room-kill-target-val">15</span></label>
+            <input id="room-kill-target" type="range" min="3" max="50" value="15" />
+          </div>
+        </div>
+
+        <div id="room-player-list" class="player-list"></div>
+
+        <div class="room-actions">
+          <button id="btn-start-match" class="btn primary hidden">Start Match</button>
+          <span id="waiting-host-msg" class="muted">Waiting for host to start...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <!-- Compass Strip -->
+    <div id="compass-wrap">
+      <div id="compass-strip"></div>
+      <div class="compass-caret"></div>
+    </div>
+
+    <!-- Top Left: Consolidated Burger + Fullscreen (mobile) / Menu+Mute (desktop) -->
+    <div id="top-left-panel">
+      <div class="hud-action-row">
+        <button id="btn-hud-menu" class="hud-icon-btn" aria-label="Menu">&#9776;</button>
+        <button id="btn-hud-fullscreen" class="hud-icon-btn touch-only" aria-label="Fullscreen">&#x26F6;</button>
+        <button id="btn-hud-mute" class="hud-icon-btn desktop-only" aria-label="Toggle Sound">&#128266;</button>
+      </div>
+      <div id="kill-feed"></div>
+    </div>
+
+    <!-- Top Right Score & Room Info -->
+    <div id="top-right-panel">
+      <div class="score-pill">
+        <span id="hud-score">0 / 15</span>
+        <span id="hud-leader" class="leader-badge hidden">&#9733; Leader</span>
+      </div>
+      <div class="meta-pill desktop-only">
+        <span id="hud-room-code">ROOM</span>
+        <span id="hud-ping">0 ms</span>
+        <span id="hud-fps">60 fps</span>
+      </div>
+      <div id="storm-banner" class="storm-pill hidden">&#9889; Storm (2&times;)</div>
+    </div>
+
+    <!-- Auto-Aim Target Lock Diamond -->
+    <div id="target-lock-diamond" class="hidden"></div>
+
+    <!-- Crosshair + Hitmarker + Damage Arcs -->
+    <div id="reticle-wrap">
+      <div id="damage-arcs"></div>
+      <div id="crosshair">
+        <span class="ch top"></span>
+        <span class="ch right"></span>
+        <span class="ch bottom"></span>
+        <span class="ch left"></span>
+        <span class="ch-dot"></span>
+      </div>
+      <div id="hit-marker" class="hidden"></div>
+    </div>
+
+    <!-- Prompts & Status -->
+    <div id="lock-prompt">Click anywhere to aim &amp; cast &bull; ESC menu &bull; TAB scoreboard</div>
+    <div id="shield-banner" class="hidden">SPELL SHIELD ACTIVE</div>
+    <div id="attune-banner" class="hidden">ATTUNING GLOAM</div>
+    <div id="net-banner" class="hidden">Connection lost &mdash; reconnecting...</div>
+    <div id="context-lost-banner" class="hidden">Restoring graphics...</div>
+
+    <!-- Bottom HUD: Health, Gloam Notches, Spells -->
+    <div id="bottom-hud">
+      <div class="bars-row">
+        <div class="bar-box hp-box">
+          <div class="bar-header"><span>HP</span><span id="hp-val">100</span></div>
+          <div class="bar-track"><div id="hp-fill" class="bar-fill hp-fill"></div></div>
+        </div>
+        <div class="bar-box gloam-box">
+          <div class="bar-header"><span>GLOAM</span><span id="gloam-val">25</span></div>
+          <div class="bar-track">
+            <div id="gloam-fill" class="bar-fill gloam-fill"></div>
+            <div class="notch" style="left: 20%" title="Windstep (20)"><span>20</span></div>
+            <div class="notch" style="left: 30%" title="Stone Ward (30)"><span>30</span></div>
+            <div class="notch" style="left: 35%" title="Ember Lob (35)"><span>35</span></div>
+            <div class="notch notch-end" style="left: 99%" title="Cataclysm (100)"><span>100</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="spell-bar">
+        <div class="spell-slot" data-spell="sparkBolt">
+          <div class="spell-key">LMB</div>
+          <div class="spell-name">Spark Bolt</div>
+          <div class="spell-cost">Free</div>
+          <div class="spell-cd"></div>
+        </div>
+        <div class="spell-slot" data-spell="emberLob">
+          <div class="spell-key">RMB</div>
+          <div class="spell-name">Ember Lob</div>
+          <div class="spell-cost">35</div>
+          <div class="spell-cd"></div>
+        </div>
+        <div class="spell-slot" data-spell="windstep">
+          <div class="spell-key">E</div>
+          <div class="spell-name">Windstep</div>
+          <div class="spell-cost">20</div>
+          <div class="spell-cd"></div>
+        </div>
+        <div class="spell-slot" data-spell="stoneWard">
+          <div class="spell-key">Q</div>
+          <div class="spell-name">Stone Ward</div>
+          <div class="spell-cost">30</div>
+          <div class="spell-cd"></div>
+        </div>
+        <div class="spell-slot" data-spell="cataclysm">
+          <div class="spell-key">R</div>
+          <div class="spell-name">Cataclysm</div>
+          <div class="spell-cost">100</div>
+          <div class="spell-cd"></div>
+        </div>
+      </div>
+
+      <div id="controls-hint" class="controls-hint">
+        WASD Move &bull; Shift Sprint &bull; C Crouch &bull; Space Jump &bull; Hold F Attune &bull; X Swap Shoulder
+      </div>
+    </div>
+
+    <!-- DECLUTTERED MOBILE MULTI-TOUCH CONTROLS -->
+    <div id="touch-controls" class="hidden">
+      <div id="touch-aim-zone"></div>
+      <div id="touch-stick-zone">
+        <div id="touch-stick-base">
+          <div id="touch-stick-knob"></div>
+        </div>
+      </div>
+
+      <div id="touch-right-cluster">
+        <button class="touch-btn cast-primary" id="tbtn-spark" data-spell="sparkBolt">
+          <span class="tb-title">FIRE</span>
+        </button>
+        <button class="touch-btn spell-arc arc-1" id="tbtn-ember" data-spell="emberLob">
+          <span class="tb-title">EMBER</span>
+          <span class="tb-cost">35</span>
+          <span class="tb-cd"></span>
+        </button>
+        <button class="touch-btn spell-arc arc-2" id="tbtn-wind" data-spell="windstep">
+          <span class="tb-title">DASH</span>
+          <span class="tb-cost">20</span>
+          <span class="tb-cd"></span>
+        </button>
+        <button class="touch-btn spell-arc arc-3" id="tbtn-ward" data-spell="stoneWard">
+          <span class="tb-title">WARD</span>
+          <span class="tb-cost">30</span>
+          <span class="tb-cd"></span>
+        </button>
+        <button class="touch-btn spell-arc arc-4" id="tbtn-cata" data-spell="cataclysm">
+          <span class="tb-title">METEOR</span>
+          <span class="tb-cost">100</span>
+          <span class="tb-cd"></span>
+        </button>
+
+        <button class="touch-btn act-jump" id="tbtn-jump">JUMP</button>
+        <button class="touch-btn act-attune" id="tbtn-attune">ATTUNE</button>
+      </div>
+    </div>
+
+    <!-- Low HP Vignette -->
+    <div id="low-hp-vignette"></div>
+  </div>
+
+  <!-- ROTATE TO LANDSCAPE PROMPT (Touch Portrait) -->
+  <div id="rotate-overlay" class="overlay hidden">
+    <div class="pause-card">
+      <h2>Rotate Your Device</h2>
+      <p class="muted">Landscape mode gives full thumb-stick &amp; spell visibility.</p>
+      <button id="btn-portrait-anyway" class="btn secondary">Play in Portrait Anyway</button>
+    </div>
+  </div>
+
+  <!-- CONSOLIDATED BURGER MENU / SETTINGS OVERLAY -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="pause-card">
+      <h2>Menu &amp; Settings</h2>
+      <div class="menu-meta-row">
+        <span id="menu-room-info">Room: ----</span>
+        <span id="menu-ping-info">0 ms</span>
+        <span id="menu-fps-info">60 fps</span>
+      </div>
+
+      <div class="menu-quick-grid">
+        <button id="btn-menu-board" class="btn small">Scoreboard</button>
+        <button id="btn-menu-swap" class="btn small">Swap Shoulder</button>
+        <button id="btn-menu-crouch" class="btn small">Crouch: OFF</button>
+        <button id="btn-menu-fullscreen" class="btn small">Fullscreen</button>
+      </div>
+
+      <div class="settings-row">
+        <span>Auto-Aim Assist</span>
+        <button id="btn-settings-autoaim" class="btn small">Auto-Aim: ON</button>
+      </div>
+      <div class="settings-row">
+        <span>Sound Effects &amp; Audio</span>
+        <button id="btn-settings-mute" class="btn small">Sound: ON</button>
+      </div>
+      <div class="settings-col">
+        <label class="field-label" for="opt-sensitivity">Aim Sensitivity: <span id="opt-sens-val">1.0</span>&times;</label>
+        <input id="opt-sensitivity" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+      </div>
+      <p id="pause-controls-summary" class="muted"></p>
+      <div class="pause-actions">
+        <button id="btn-resume" class="btn primary">Resume Match</button>
+        <button id="btn-leave-match" class="btn ghost">Leave / Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DEATH RECAP OVERLAY -->
+  <div id="death-overlay" class="hidden">
+    <div class="death-card">
+      <div class="death-title">FALLEN IN THE MEADOW</div>
+      <div id="death-recap">Killed by Unknown</div>
+      <div id="respawn-countdown">Respawning in 3.0s...</div>
+    </div>
+  </div>
+
+  <!-- TAB / BURGER SCOREBOARD OVERLAY -->
+  <div id="scoreboard-overlay" class="overlay hidden">
+    <div class="scoreboard-card">
+      <h2>GLOAMFIELD &mdash; Scoreboard</h2>
+      <table>
+        <thead>
+          <tr><th>Wizard</th><th>Kills</th><th>Deaths</th><th>K/D</th></tr>
+        </thead>
+        <tbody id="scoreboard-body"></tbody>
+      </table>
+      <button id="btn-close-board" class="btn small">Close</button>
+    </div>
+  </div>
+
+  <!-- RESULTS / REMATCH OVERLAY -->
+  <div id="results-overlay" class="overlay hidden">
+    <div class="scoreboard-card">
+      <h2 id="winner-banner">Victory!</h2>
+      <table>
+        <thead>
+          <tr><th>Wizard</th><th>Kills</th><th>Deaths</th><th>K/D</th></tr>
+        </thead>
+        <tbody id="results-body"></tbody>
+      </table>
+      <div class="room-actions">
+        <button id="btn-rematch" class="btn primary hidden">Rematch</button>
+        <span id="rematch-wait" class="muted">Waiting for host to start rematch...</span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
