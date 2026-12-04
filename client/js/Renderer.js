@@ -124,6 +124,15 @@ export class GameRenderer {
           vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.28, h));
           col = mix(col, zenith, smoothstep(0.26, 0.85, h));
 
+          // Distant sunlit valley mountain silhouettes
+          float ang = atan(d.z, d.x);
+          float mtnH = 0.035 + 0.055 * noise(vec2(ang * 4.5, 1.3)) + 0.025 * noise(vec2(ang * 11.0, 4.7));
+          if (d.y < mtnH && d.y > -0.15) {
+            float ridgeShade = smoothstep(-0.02, mtnH, d.y);
+            vec3 mtnCol = mix(vec3(0.55, 0.70, 0.84), vec3(0.36, 0.52, 0.68), ridgeShade);
+            col = mix(col, mtnCol, 0.85);
+          }
+
           // Fluffy afternoon clouds
           if (d.y > 0.04) {
             vec2 cloudUv = d.xz / (d.y + 0.18) * 1.45 + vec2(uTime * 0.012, uTime * 0.006);
@@ -144,8 +153,13 @@ export class GameRenderer {
     this.scene.add(this.skyMesh);
 
     // Bright afternoon sky + bounce fill so everything is clearly readable
-    const hemi = new THREE.HemisphereLight('#b8e2ff', '#627d46', 1.15);
+    const hemi = new THREE.HemisphereLight('#b8e2ff', '#5e7a42', 1.2);
     this.scene.add(hemi);
+
+    // Cool sky rim light opposite the sun for crisp 3D depth on silhouettes
+    const rim = new THREE.DirectionalLight('#9ad5ff', 0.58);
+    rim.position.set(-sunDir.x * 100, 45, -sunDir.z * 100);
+    this.scene.add(rim);
 
     // Warm crisp afternoon sun
     const sun = new THREE.DirectionalLight('#fff2d6', 2.4);
@@ -255,9 +269,9 @@ export class GameRenderer {
     }
 
     this.camera.lookAt(
-      pivot.x + lookDir.x * 24 + right.x * camCfg.shoulderOffset * this.currentShoulder * 0.25,
-      pivot.y + lookDir.y * 24,
-      pivot.z + lookDir.z * 24 + right.z * camCfg.shoulderOffset * this.currentShoulder * 0.25
+      this.camera.position.x + lookDir.x * 24,
+      this.camera.position.y + lookDir.y * 24,
+      this.camera.position.z + lookDir.z * 24
     );
 
     this.skyMesh.position.copy(this.camera.position);

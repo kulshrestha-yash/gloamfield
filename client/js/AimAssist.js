@@ -1,6 +1,6 @@
 // Free Fire-style Auto-Aim / Target Lock & Camera Magnetism helper.
-// Finds visible enemy wizards inside the aim cone, computes exact camera yaw/pitch
-// (with slight Spark Bolt lead), and projects a screen-space lock indicator.
+// Checks chest & head LOS, widens close-range cone, tracks moving targets with lead,
+// and supplies screen-space lock + HP bar data for HUD feedback.
 
 import * as THREE from 'three';
 import { CONFIG } from '/shared/config.js';
@@ -34,9 +34,8 @@ export class AimAssist {
 
     camera.getWorldDirection(this.camDir);
     const camPos = camera.position;
-    const maxRange = 68;
-    // Generous Free Fire cone on mobile touch, crisp assist cone on desktop
-    const maxAngleDeg = isTouch ? 17 : 9.5;
+    const maxRange = 85;
+    const maxAngleDeg = isTouch ? 21 : 13;
     const minCos = Math.cos((maxAngleDeg * Math.PI) / 180);
 
     let best = null;
@@ -46,6 +45,7 @@ export class AimAssist {
       if (id === localId || !p.alive) continue;
 
       const chestY = p.y + (p.crouching ? 0.68 : 1.12);
+      const headY = p.y + (p.crouching ? 0.98 : 1.56);
       const dx = p.x - camPos.x;
       const dy = chestY - camPos.y;
       const dz = p.z - camPos.z;
@@ -53,29 +53,28 @@ export class AimAssist {
       if (dist > maxRange || dist < 0.8) continue;
 
       const dot = (dx * this.camDir.x + dy * this.camDir.y + dz * this.camDir.z) / dist;
-      // Slightly wider cone at close range (<18m)
-      const effectiveMinCos = dist < 18 ? Math.cos(((maxAngleDeg + 6) * Math.PI) / 180) : minCos;
+      const closeBonus = dist < 22 ? 6 : 0;
+      const effectiveMinCos = Math.cos(((maxAngleDeg + closeBonus) * Math.PI) / 180);
       if (dot < effectiveMinCos) continue;
 
-      // Require clear line-of-sight (ignore canopies so foliage doesn't randomly block lock)
-      const visible = hasLineOfSight(
-        { x: camPos.x, y: camPos.y, z: camPos.z },
-        { x: p.x, y: chestY, z: p.z },
-        world,
-        destroyedProps,
-        wards,
-        false
-      );
+      // Sticky bonus if already locked onto this wizard
+      const stickyBonus = this.currentLock && this.currentLock.player.id === id ? -2.5 : 0;
+
+      const camOrigin = { x: camPos.x, y: camPos.y, z: camPos.z };
+      const visible =
+        hasLineOfSight(camOrigin, { x: p.x, y: chestY, z: p.z }, world, destroyedProps, wards, false) ||
+        hasLineOfSight(camOrigin, { x: p.x, y: headY, z: p.z }, world, destroyedProps, wards, false);
       if (!visible) continue;
 
-      const angleScore = (1 - dot) * 100 + dist * 0.12;
+      const angleScore = (1 - dot) * 120 + dist * 0.08 + stickyBonus;
       if (angleScore < bestScore) {
         bestScore = angleScore;
 
-        // Project to screen coordinates for lock diamond
         this.tmpVec.set(p.x, chestY, p.z).project(camera);
-        const screenX = (this.tmpVec.x * 0.5 + 0.5) * window.innerWidth;
-        const screenY = (-this.tmpVec.y * 0.5 + 0.5) * window.innerHeight;
+        const w = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+        const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        const screenX = (this.tmpVec.x * 0.5 + 0.5) * w;
+        const screenY = (-this.tmpVec.y * 0.5 + 0.5) * h;
 
         best = {
           player: p,
@@ -92,7 +91,6 @@ export class AimAssist {
     return best;
   }
 
-  // Computes desired yaw/pitch to aim at locked target (with slight lead for moving enemies)
   getAimAnglesForTarget(camera, lock, spell = 'sparkBolt') {
     if (!lock) return null;
     const p = lock.player;
@@ -100,9 +98,9 @@ export class AimAssist {
 
     let leadFactor = 0;
     if (spell === 'sparkBolt') {
-      leadFactor = (lock.dist / CONFIG.spells.sparkBolt.speed) * 0.52;
+      leadFactor = (lock.dist / CONFIG.spells.sparkBolt.speed) * 0.95;
     } else if (spell === 'emberLob') {
-      leadFactor = (lock.dist / CONFIG.spells.emberLob.speed) * 0.35;
+      leadFactor = (lock.dist / CONFIG.spells.emberLob.speed) * 0.6;
     }
 
     const tx = p.x + (p.vx || 0) * leadFactor;
@@ -116,18 +114,16 @@ export class AimAssist {
 
     const pitch = clamp(Math.asin(clamp(dy / len, -0.95, 0.95)), CONFIG.camera.minPitch, CONFIG.camera.maxPitch);
     const yaw = Math.atan2(-dx, -dz);
-    return { yaw, pitch };
+    return { yaw, pitch, targetPoint: { x: tx, y: ty, z: tz } };
   }
 
-  // Smoothly pulls camera toward locked target when firing or dragging near enemy
   applyCameraMagnetism(input, camera, dt, isFiring, isTouch) {
     if (!this.enabled || !this.currentLock) return;
     const angles = this.getAimAnglesForTarget(camera, this.currentLock, 'sparkBolt');
     if (!angles) return;
 
-    const pullRate = isFiring ? (isTouch ? 18 : 13) : (isTouch ? 3.2 : 0);
-    if (pullRate <= 0) return;
-
+    // Strong Free Fire-style snap when firing, gentle magnetic assist while tracking
+    const pullRate = isFiring ? (isTouch ? 22 : 16) : (isTouch ? 5.2 : 2.2);
     const blend = Math.min(1, dt * pullRate);
     const dYaw = wrapAngle(angles.yaw - input.yaw);
     const dPitch = angles.pitch - input.pitch;

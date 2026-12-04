@@ -427,7 +427,7 @@ export class GameRoom {
     }
     p.cooldowns[spellId] = spec.cooldown;
 
-    const aimRay = this.computeCameraAim(p);
+    const aimRay = this.computeCameraAim(p, spellId, msg.lockTargetId);
 
     if (spellId === 'sparkBolt') {
       this.castSparkBolt(p, aimRay);
@@ -442,7 +442,7 @@ export class GameRoom {
     }
   }
 
-  computeCameraAim(p) {
+  computeCameraAim(p, spellId = null, lockTargetId = null) {
     const camCfg = CONFIG.camera;
     const h = p.crouching ? camCfg.heightCrouching : camCfg.heightStanding;
     const pivot = { x: p.x, y: p.y + h, z: p.z };
@@ -469,20 +469,52 @@ export class GameRoom {
     const camHit = traceSegmentWorld(pivot, camDesired, camCfg.collisionRadius, this.world, this.destroyedProps, this.wards);
     const camPos = camHit || camDesired;
 
-    const farEnd = {
-      x: camPos.x + dir.x * 110,
-      y: camPos.y + dir.y * 110,
-      z: camPos.z + dir.z * 110,
-    };
-    const worldHit = traceSegmentWorld(camPos, farEnd, 0.08, this.world, this.destroyedProps, this.wards);
-    const target = worldHit || farEnd;
-
     // Staff muzzle origin in front & slightly right of wizard chest
     const muzzle = {
       x: p.x + right.x * 0.42 * p.shoulder - sinY * 0.55,
       y: p.y + (p.crouching ? 0.95 : 1.42),
       z: p.z + right.z * 0.42 * p.shoulder - cosY * 0.55,
     };
+
+    // Server-validated Auto-Aim lock (eliminates shoulder parallax & latency drift when visible inside cone)
+    let target = null;
+    if (lockTargetId && (spellId === 'sparkBolt' || spellId === 'emberLob' || spellId === 'cataclysm')) {
+      const victim = this.players.get(lockTargetId);
+      if (victim && victim.id !== p.id && victim.alive) {
+        const chestY = victim.y + (victim.crouching ? 0.68 : 1.12);
+        const dxC = victim.x - camPos.x;
+        const dyC = chestY - camPos.y;
+        const dzC = victim.z - camPos.z;
+        const distC = Math.hypot(dxC, dyC, dzC);
+        const dot = distC > 0.1 ? (dxC * dir.x + dyC * dir.y + dzC * dir.z) / distC : 0;
+        if (distC <= 85 && dot >= 0.88) {
+          const los =
+            hasLineOfSight(camPos, { x: victim.x, y: chestY, z: victim.z }, this.world, this.destroyedProps, this.wards, false) ||
+            hasLineOfSight(camPos, { x: victim.x, y: victim.y + 1.55, z: victim.z }, this.world, this.destroyedProps, this.wards, false);
+          if (los) {
+            const distM = Math.hypot(victim.x - muzzle.x, chestY - muzzle.y, victim.z - muzzle.z);
+            const speed = spellId === 'sparkBolt' ? CONFIG.spells.sparkBolt.speed : CONFIG.spells.emberLob.speed;
+            const lead = spellId === 'cataclysm' ? 0 : (distM / speed) * (spellId === 'sparkBolt' ? 0.95 : 0.6);
+            target = {
+              x: victim.x + (victim.vx || 0) * lead,
+              y: chestY,
+              z: victim.z + (victim.vz || 0) * lead,
+            };
+          }
+        }
+      }
+    }
+
+    let worldHit = null;
+    if (!target) {
+      const farEnd = {
+        x: camPos.x + dir.x * 110,
+        y: camPos.y + dir.y * 110,
+        z: camPos.z + dir.z * 110,
+      };
+      worldHit = traceSegmentWorld(camPos, farEnd, 0.08, this.world, this.destroyedProps, this.wards);
+      target = worldHit || farEnd;
+    }
 
     const dx = target.x - muzzle.x;
     const dy = target.y - muzzle.y;

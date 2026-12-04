@@ -305,6 +305,11 @@ export class VFXManager {
     }
   }
 
+  spawnImpactFlash(x, y, z, colorHex = '#7efce2') {
+    this.spawnBurst(x, y, z, 18, 9, 0.34, 1.05, colorHex, 5);
+    this.addShockwave(x, y, z, 1.45, colorHex, 0.22);
+  }
+
   spawnExplosion(x, y, z, radius, fireDuration, fireRadius) {
     this.spawnBurst(x, y + 0.4, z, 48, 15, 0.7, 1.95, '#ff6d2d', 12);
     this.spawnBurst(x, y + 0.4, z, 26, 9, 0.6, 1.55, '#ffd369', 6);
@@ -434,6 +439,14 @@ export class VFXManager {
     );
     inner.scale.setScalar(0.1);
     grp.add(inner);
+
+    // Tall warning beacon pillar visible across the entire meadow
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(data.radius * 0.14, data.radius * 0.35, 48, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ff4d2e', transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+    );
+    beam.position.y = 24;
+    grp.add(beam);
 
     // Doom Meteor with fiery comet tail
     const meteorGrp = new THREE.Group();

@@ -267,6 +267,25 @@ export class PlayerMesh {
     this.staffOrb.position.y = 1.16;
     this.staffGroup.add(this.staffOrb);
 
+    if (this.isLocal) {
+      this.staffLight = new THREE.PointLight('#4ef5d6', 0.9, 14, 1.5);
+      this.staffLight.position.y = 1.16;
+      this.staffGroup.add(this.staffLight);
+    }
+
+    // Soft ground contact shadow under wizard feet
+    const shadowGeo = this.track(new THREE.CircleGeometry(0.58, 16));
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = this.track(new THREE.MeshBasicMaterial({
+      color: '#0e1612',
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    }));
+    const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    contactShadow.position.y = 0.04;
+    this.root.add(contactShadow);
+
     // Staff-tip cast spell sigil flash
     this.castSigilMat = this.track(new THREE.MeshBasicMaterial({
       map: sigilTex,
@@ -479,6 +498,9 @@ export class PlayerMesh {
     const pulse = isBeacon ? 0.72 + 0.28 * Math.sin(time * 6.5) : 1.0;
 
     this.staffOrbMat.emissiveIntensity = (0.7 + gloamFrac * 2.5 + (state.attuning ? 1.8 : 0)) * pulse;
+    if (this.staffLight) {
+      this.staffLight.intensity = (0.35 + gloamFrac * 1.65 + (this.castAnim ? 1.4 : 0)) * pulse;
+    }
     this.staffOrb.rotation.y += dt * (1.6 + gloamFrac * 4.4);
 
     this.auraMat.opacity = (state.attuning ? 0.85 : gloamFrac * 0.45) * pulse;

@@ -545,7 +545,7 @@ class GloamfieldClient {
         break;
 
       case GAME_EVENT.PROJECTILE_HIT:
-        this.vfx.spawnBurst(data.x, data.y, data.z, 16, 8, 0.34, 1.0, data.color || '#7efce2', 5);
+        this.vfx.spawnImpactFlash(data.x, data.y, data.z, data.color || '#7efce2');
         break;
 
       case GAME_EVENT.EXPLOSION:
@@ -661,6 +661,8 @@ class GloamfieldClient {
     // Free Fire Auto-Aim snap on offensive casts if a visible enemy is locked
     let castYaw = this.input.yaw;
     let castPitch = this.input.pitch;
+    let lockTargetId = null;
+    let assistedTargetPoint = null;
     if (
       this.aimAssist.enabled &&
       this.aimAssist.currentLock &&
@@ -672,6 +674,8 @@ class GloamfieldClient {
         castPitch = assisted.pitch;
         this.input.yaw = assisted.yaw;
         this.input.pitch = assisted.pitch;
+        lockTargetId = this.aimAssist.currentLock.player.id;
+        assistedTargetPoint = assisted.targetPoint;
       }
     }
 
@@ -684,6 +688,7 @@ class GloamfieldClient {
       yaw: castYaw,
       pitch: castPitch,
       shoulder: this.input.shoulder,
+      lockTargetId,
     });
 
     const sinY = Math.sin(castYaw);
@@ -696,20 +701,23 @@ class GloamfieldClient {
       z: st.z + rightZ * 0.42 * this.input.shoulder - cosY * 0.55,
     };
 
-    const cam = this.renderer.camera;
-    const lookDir = {
-      x: -sinY * Math.cos(castPitch),
-      y: Math.sin(castPitch),
-      z: -cosY * Math.cos(castPitch),
-    };
-    const camPos = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
-    const farEnd = {
-      x: camPos.x + lookDir.x * 95,
-      y: camPos.y + lookDir.y * 95,
-      z: camPos.z + lookDir.z * 95,
-    };
-    const hit = traceSegmentWorld(camPos, farEnd, 0.08, this.world, this.destroyedProps, this.wards);
-    const target = hit || farEnd;
+    let target = assistedTargetPoint;
+    if (!target) {
+      const cam = this.renderer.camera;
+      const lookDir = {
+        x: -sinY * Math.cos(castPitch),
+        y: Math.sin(castPitch),
+        z: -cosY * Math.cos(castPitch),
+      };
+      const camPos = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+      const farEnd = {
+        x: camPos.x + lookDir.x * 95,
+        y: camPos.y + lookDir.y * 95,
+        z: camPos.z + lookDir.z * 95,
+      };
+      const hit = traceSegmentWorld(camPos, farEnd, 0.08, this.world, this.destroyedProps, this.wards);
+      target = hit || farEnd;
+    }
     const dx = target.x - muzzle.x;
     const dy = target.y - muzzle.y;
     const dz = target.z - muzzle.z;

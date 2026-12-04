@@ -386,18 +386,21 @@ export class WorldBuilder {
       addPart(c.doorW * 0.5, 1.2, hd, 0.14, 2.4, c.thick + 0.1, timberMat);
       addPart(0, 2.38, hd, c.doorW + 0.24, 0.16, c.thick + 0.12, timberMat);
 
-      // Hanging brass/amber lantern by door
+      // Stone doorstep + Hanging brass/amber lantern by door
+      addPart(0, 0.14, hd + 0.55, c.doorW + 0.4, 0.24, 0.7, stoneMat);
       const lantern = new THREE.Mesh(this.track(new THREE.OctahedronGeometry(0.16, 0)), lanternMat);
       lantern.position.set(c.doorW * 0.5 + 0.35, 2.1, hd + 0.42);
       cg.add(lantern);
 
-      // Back wall (-Z) with framed window
+      // Back wall (-Z) with framed window + shutters
       const backSideW = (c.width - c.winW) * 0.5;
       addPart(-(c.winW * 0.5 + backSideW * 0.5), c.wallH * 0.5, -hd, backSideW, c.wallH, c.thick);
       addPart(c.winW * 0.5 + backSideW * 0.5, c.wallH * 0.5, -hd, backSideW, c.wallH, c.thick);
       addPart(0, c.sillH * 0.5, -hd, c.winW, c.sillH, c.thick, stoneMat);
       addPart(0, (c.lintelBottom + c.wallH) * 0.5, -hd, c.winW, c.wallH - c.lintelBottom, c.thick);
       addPart(0, c.sillH + 0.04, -hd, c.winW + 0.16, 0.1, c.thick + 0.14, timberMat);
+      addPart(-c.winW * 0.5 - 0.18, (c.sillH + c.lintelBottom) * 0.5, -hd - c.thick * 0.55, 0.28, c.lintelBottom - c.sillH, 0.08, timberMat);
+      addPart(c.winW * 0.5 + 0.18, (c.sillH + c.lintelBottom) * 0.5, -hd - c.thick * 0.55, 0.28, c.lintelBottom - c.sillH, 0.08, timberMat);
 
       // Side walls with framed windows
       const sideSegD = (c.depth - c.winW) * 0.5;
@@ -709,6 +712,26 @@ export class WorldBuilder {
       this.group.add(mesh);
       this.grassPool.push(mesh);
     }
+
+    // Floating sunlit meadow pollen / gloam motes (1 draw call)
+    const moteCount = this.isMobile ? 90 : 180;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = (hash2D(i, 1, this.world.seed) - 0.5) * 60;
+      motePos[i * 3 + 1] = 0.6 + hash2D(i, 2, this.world.seed) * 6.5;
+      motePos[i * 3 + 2] = (hash2D(i, 3, this.world.seed) - 0.5) * 60;
+    }
+    const moteGeo = this.track(new THREE.BufferGeometry());
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = this.track(new THREE.PointsMaterial({
+      color: '#fff4b8',
+      size: 0.22,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    }));
+    this.pollenPoints = new THREE.Points(moteGeo, moteMat);
+    this.group.add(this.pollenPoints);
   }
 
   populateGrassChunk(mesh, cx, cz) {
@@ -747,6 +770,13 @@ export class WorldBuilder {
   update(time, camPos) {
     if (this.grassMat) {
       this.grassMat.uniforms.uTime.value = time;
+    }
+    if (this.pollenPoints) {
+      this.pollenPoints.position.set(
+        camPos.x + Math.sin(time * 0.4) * 1.2,
+        getTerrainHeight(camPos.x, camPos.z, this.world.seed) + Math.sin(time * 0.7) * 0.3,
+        camPos.z + Math.cos(time * 0.35) * 1.2
+      );
     }
 
     for (let i = 0; i < this.wellSigils.length; i++) {

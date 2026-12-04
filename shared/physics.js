@@ -288,55 +288,49 @@ function segmentVsCylinder(p0, p1, radius, cyl) {
   return t;
 }
 
-// Swept sphere vs player capsule (vertical segment from capBase to capTop)
+// Swept sphere vs player capsule (exact minimum distance between segment p0..p1 and vertical segment capLow..capHigh)
 export function sweptSphereVsCapsule(p0, p1, sphereR, playerPos, playerHeight, playerR) {
-  // Approximate vertical capsule as cylinder with spherical caps check
   const capLow = playerPos.y + playerR;
-  const capHigh = playerPos.y + playerHeight - playerR;
+  const capHigh = Math.max(capLow, playerPos.y + playerHeight - playerR);
   const rSum = sphereR + playerR;
+  const rSumSq = rSum * rSum;
 
   const dx = p1.x - p0.x;
   const dy = p1.y - p0.y;
   const dz = p1.z - p0.z;
 
-  // First find closest t in XZ
+  // Test earliest t along segment using 4 samples + closest XZ analytical candidate
   const fx = p0.x - playerPos.x;
   const fz = p0.z - playerPos.z;
   const aXZ = dx * dx + dz * dz;
-  let bestT = null;
 
-  if (aXZ < 1e-7) {
-    if (fx * fx + fz * fz <= rSum * rSum) bestT = 0;
-  } else {
+  const candidates = [0, 0.25, 0.5, 0.75, 1];
+  if (aXZ > 1e-7) {
     const b = 2 * (fx * dx + fz * dz);
-    const c = fx * fx + fz * fz - rSum * rSum;
+    const c = fx * fx + fz * fz - rSumSq;
     const disc = b * b - 4 * aXZ * c;
-    if (disc >= 0) {
-      const sq = Math.sqrt(disc);
-      const t0 = (-b - sq) / (2 * aXZ);
-      const t1 = (-b + sq) / (2 * aXZ);
-      if (t1 >= 0 && t0 <= 1) {
-        // Sample closest point on capsule vertical segment
-        const tc = clamp((t0 + t1) * 0.5, 0, 1);
-        const segPtY = p0.y + dy * tc;
-        const clampedCapY = clamp(segPtY, capLow, capHigh);
-        const px = p0.x + dx * clamp(t0, 0, 1);
-        const py = p0.y + dy * clamp(t0, 0, 1);
-        const pz = p0.z + dz * clamp(t0, 0, 1);
-        const dSq = (px - playerPos.x) ** 2 + (py - clampedCapY) ** 2 + (pz - playerPos.z) ** 2;
-        if (dSq <= rSum * rSum) {
-          bestT = clamp(t0, 0, 1);
-        } else {
-          // Check mid-t in case sphere entered vertically
-          const mx = p0.x + dx * tc;
-          const my = p0.y + dy * tc;
-          const mz = p0.z + dz * tc;
-          const mCapY = clamp(my, capLow, capHigh);
-          if ((mx - playerPos.x) ** 2 + (my - mCapY) ** 2 + (mz - playerPos.z) ** 2 <= rSum * rSum) {
-            bestT = tc;
-          }
-        }
-      }
+    if (disc < 0) return null;
+    const sq = Math.sqrt(disc);
+    const t0 = (-b - sq) / (2 * aXZ);
+    const t1 = (-b + sq) / (2 * aXZ);
+    if (t1 < 0 || t0 > 1) return null;
+    const clamped0 = clamp(t0, 0, 1);
+    const clamped1 = clamp(t1, 0, 1);
+    candidates.unshift(clamped0, (clamped0 + clamped1) * 0.5, clamped1);
+  } else {
+    if (fx * fx + fz * fz > rSumSq) return null;
+  }
+
+  let bestT = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const t = candidates[i];
+    const px = p0.x + dx * t;
+    const py = p0.y + dy * t;
+    const pz = p0.z + dz * t;
+    const capY = clamp(py, capLow, capHigh);
+    const dSq = (px - playerPos.x) ** 2 + (py - capY) ** 2 + (pz - playerPos.z) ** 2;
+    if (dSq <= rSumSq) {
+      if (bestT === null || t < bestT) bestT = t;
     }
   }
   return bestT;
