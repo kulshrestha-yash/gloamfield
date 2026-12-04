@@ -30,7 +30,7 @@ export const CONFIG = {
     groundAccel: 55.0,
     airAccel: 18.0,
     regenDelay: 5.0,
-    regenRate: 6.5,
+    regenRate: 0, // Auto-healing disabled
     respawnDelay: 3.0,
     spawnShieldDuration: 3.0,
     respawnGloam: 25,

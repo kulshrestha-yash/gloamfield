@@ -743,8 +743,8 @@ export class GameRoom {
         }
       }
 
-      // Passive HP regeneration after 5s without taking damage
-      if (p.hp < CONFIG.player.maxHp && this.matchTime - p.lastDamageTime >= CONFIG.player.regenDelay) {
+      // Passive HP regeneration (disabled when regenRate <= 0)
+      if (CONFIG.player.regenRate > 0 && p.hp < CONFIG.player.maxHp && this.matchTime - p.lastDamageTime >= CONFIG.player.regenDelay) {
         p.hp = Math.min(CONFIG.player.maxHp, p.hp + CONFIG.player.regenRate * dt);
       }
 
