@@ -8,7 +8,8 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "/vendor/three/three.module.min.js"
+        "three": "/vendor/three/three.module.min.js",
+        "three/addons/": "/vendor/three-addons/"
       }
     }
   </script>
@@ -39,11 +40,97 @@
         <label class="field-label" for="player-name">Wizard Name</label>
         <input id="player-name" type="text" maxlength="16" placeholder="Alden the Ash" autocomplete="off" />
 
+        <!-- Section Tabs: Standard PvP vs For Shruti -->
+        <div class="lobby-tabs" role="tablist">
+          <button id="tab-home-pvp" class="lobby-tab active" data-tab="pvp" type="button">Standard PvP</button>
+          <button id="tab-home-shruti" class="lobby-tab shruti-tab" data-tab="shruti" type="button">&#10022; For Shruti</button>
+        </div>
+
+        <!-- Standard PvP Config -->
+        <div id="home-pvp-opts" class="mode-opt-panel">
+          <div class="element-picker-wrap">
+            <span class="field-label">Choose Your Elemental Wizard</span>
+            <div class="element-cards" id="home-element-cards">
+              <button type="button" class="el-card active" data-element="fire">
+                <span class="el-dot" style="background:#ff5d2e;color:#ff5d2e"></span>
+                <strong>Fire</strong>
+                <span class="el-role">Area Denial &amp; Burst</span>
+              </button>
+              <button type="button" class="el-card" data-element="water">
+                <span class="el-dot" style="background:#34b8ff;color:#34b8ff"></span>
+                <strong>Water</strong>
+                <span class="el-role">Control &amp; Sustain</span>
+              </button>
+              <button type="button" class="el-card" data-element="earth">
+                <span class="el-dot" style="background:#d99834;color:#d99834"></span>
+                <strong>Earth</strong>
+                <span class="el-role">Defense &amp; Brawling</span>
+              </button>
+              <button type="button" class="el-card" data-element="electricity">
+                <span class="el-dot" style="background:#46ecff;color:#46ecff"></span>
+                <strong>Electricity</strong>
+                <span class="el-role">Speed &amp; Chain Burst</span>
+              </button>
+            </div>
+            <div id="home-element-kit" class="element-kit-summary">
+              LMB Cinder Bolt &bull; RMB Ember Lob &bull; E Flame Dash &bull; Q Firewall &bull; R Cataclysm
+            </div>
+          </div>
+
+          <label class="field-label" for="kill-target">Kill Target: <span id="kill-target-val">15</span></label>
+          <input id="kill-target" type="range" min="3" max="50" value="15" />
+        </div>
+
+        <!-- For Shruti Mode Picker + Exclusive Skin -->
+        <div id="home-shruti-opts" class="mode-opt-panel shruti-panel hidden">
+          <div class="shruti-header">
+            <span class="shruti-badge">&#10047; Dedicated 2-Player Modes</span>
+            <span class="muted">Rose-gold twilight pack</span>
+          </div>
+          <div class="mode-cards" id="home-mode-cards">
+            <button type="button" class="mode-card active" data-mode="horde">
+              <strong>Co-op Horde</strong>
+              <span>Hold the Meadow vs waves</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="knockback">
+              <strong>Knockback Arena</strong>
+              <span>Wizard Smash ring-outs</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="prophunt">
+              <strong>Wizard Prop Hunt</strong>
+              <span>3-min Hide &amp; Seek</span>
+            </button>
+          </div>
+          <div id="home-diff-row" class="inline-opt-row">
+            <span class="field-label">Bot Difficulty</span>
+            <div class="diff-btns" id="home-diff-btns">
+              <button type="button" class="diff-btn" data-diff="easy">Easy</button>
+              <button type="button" class="diff-btn active" data-diff="medium">Medium</button>
+              <button type="button" class="diff-btn" data-diff="hard">Hard</button>
+            </div>
+          </div>
+          <div id="home-bestof-row" class="inline-opt-row hidden">
+            <label class="field-label" for="home-best-of">Rounds (Best of)</label>
+            <select id="home-best-of" class="styled-select">
+              <option value="3">Best of 3</option>
+              <option value="5" selected>Best of 5</option>
+              <option value="7">Best of 7</option>
+              <option value="9">Best of 9</option>
+            </select>
+          </div>
+          <div class="skin-picker-row">
+            <span class="field-label">Wizard Appearance</span>
+            <div class="skin-btns" id="home-skin-btns">
+              <button type="button" class="skin-btn active" data-skin="default">Classic Mage</button>
+              <button type="button" class="skin-btn shruti-skin-btn" data-skin="shruti">&#10047; Shruti Pack</button>
+            </div>
+          </div>
+        </div>
+
         <div class="lobby-grid">
           <div class="panel">
             <h3>Host a Meadow</h3>
-            <label class="field-label" for="kill-target">Kill Target: <span id="kill-target-val">15</span></label>
-            <input id="kill-target" type="range" min="3" max="50" value="15" />
+            <p class="muted panel-note" id="host-summary-note">Classic sunlit PvP free-for-all.</p>
             <button id="btn-create" class="btn primary">Create Room</button>
           </div>
 
@@ -70,9 +157,82 @@
               <button id="btn-copy-link" class="btn small">Copy Invite Link</button>
             </div>
           </div>
+          <div id="room-mode-summary" class="room-mode-badge">Standard PvP</div>
+        </div>
+
+        <div id="host-room-controls" class="room-controls-box">
+          <div class="lobby-tabs compact">
+            <button id="tab-room-pvp" class="lobby-tab active" data-tab="pvp" type="button">Standard PvP</button>
+            <button id="tab-room-shruti" class="lobby-tab shruti-tab" data-tab="shruti" type="button">&#10022; For Shruti</button>
+          </div>
+
           <div id="host-target-box">
             <label class="field-label" for="room-kill-target">Kill Target: <span id="room-kill-target-val">15</span></label>
             <input id="room-kill-target" type="range" min="3" max="50" value="15" />
+          </div>
+
+          <div id="room-shruti-box" class="shruti-panel hidden">
+            <div class="mode-cards" id="room-mode-cards">
+              <button type="button" class="mode-card active" data-mode="horde">
+                <strong>Co-op Horde</strong>
+                <span>Hold the Meadow</span>
+              </button>
+              <button type="button" class="mode-card" data-mode="knockback">
+                <strong>Knockback Arena</strong>
+                <span>Wizard Smash</span>
+              </button>
+              <button type="button" class="mode-card" data-mode="prophunt">
+                <strong>Wizard Prop Hunt</strong>
+                <span>Hide &amp; Seek</span>
+              </button>
+            </div>
+            <div id="room-diff-row" class="inline-opt-row">
+              <span class="field-label">Bot Difficulty</span>
+              <div class="diff-btns" id="room-diff-btns">
+                <button type="button" class="diff-btn" data-diff="easy">Easy</button>
+                <button type="button" class="diff-btn active" data-diff="medium">Medium</button>
+                <button type="button" class="diff-btn" data-diff="hard">Hard</button>
+              </div>
+            </div>
+            <div id="room-bestof-row" class="inline-opt-row hidden">
+              <label class="field-label" for="room-best-of">Rounds (Best of)</label>
+              <select id="room-best-of" class="styled-select">
+                <option value="3">Best of 3</option>
+                <option value="5" selected>Best of 5</option>
+                <option value="7">Best of 7</option>
+                <option value="9">Best of 9</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="room-skin-box" class="skin-picker-row hidden">
+            <span class="field-label">Your Skin (For Shruti Exclusive)</span>
+            <div class="skin-btns" id="room-skin-btns">
+              <button type="button" class="skin-btn active" data-skin="default">Classic Mage</button>
+              <button type="button" class="skin-btn shruti-skin-btn" data-skin="shruti">&#10047; Shruti Pack</button>
+            </div>
+          </div>
+
+          <div id="room-element-box" class="element-picker-wrap">
+            <span class="field-label">Your Element</span>
+            <div class="element-cards compact" id="room-element-cards">
+              <button type="button" class="el-card active" data-element="fire">
+                <span class="el-dot" style="background:#ff5d2e;color:#ff5d2e"></span>
+                <strong>Fire</strong>
+              </button>
+              <button type="button" class="el-card" data-element="water">
+                <span class="el-dot" style="background:#34b8ff;color:#34b8ff"></span>
+                <strong>Water</strong>
+              </button>
+              <button type="button" class="el-card" data-element="earth">
+                <span class="el-dot" style="background:#d99834;color:#d99834"></span>
+                <strong>Earth</strong>
+              </button>
+              <button type="button" class="el-card" data-element="electricity">
+                <span class="el-dot" style="background:#46ecff;color:#46ecff"></span>
+                <strong>Electricity</strong>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -110,12 +270,17 @@
         <span id="hud-score">0 / 15</span>
         <span id="hud-leader" class="leader-badge hidden">&#9733; Leader</span>
       </div>
+      <div id="mode-status-pill" class="mode-pill hidden"></div>
       <div class="meta-pill desktop-only">
         <span id="hud-room-code">ROOM</span>
         <span id="hud-ping">0 ms</span>
         <span id="hud-fps">60 fps</span>
       </div>
       <div id="storm-banner" class="storm-pill hidden">&#9889; Storm (2&times;)</div>
+      <div id="prophunt-radar" class="radar-pill hidden">
+        <span class="radar-dot"></span>
+        <span id="radar-label">COLD</span>
+      </div>
     </div>
 
     <!-- Auto-Aim Target Lock Diamond -->
@@ -132,23 +297,43 @@
         <span class="ch-dot"></span>
       </div>
       <div id="hit-marker" class="hidden"></div>
+      <div id="reticle-status" class="hidden"></div>
     </div>
 
     <!-- Prompts & Status -->
     <div id="lock-prompt">Click anywhere to aim &amp; cast &bull; ESC menu &bull; TAB scoreboard</div>
     <div id="shield-banner" class="hidden">SPELL SHIELD ACTIVE</div>
     <div id="attune-banner" class="hidden">ATTUNING GLOAM</div>
+    <div id="morph-prompt" class="context-pill hidden">[G] Disguise as Prop</div>
+    <div id="revive-prompt" class="context-pill rose hidden">
+      <span id="revive-prompt-text">Hold [F] to Revive</span>
+      <div class="revive-track"><div id="revive-fill" class="revive-fill"></div></div>
+    </div>
+    <div id="downed-banner" class="downed-pill hidden">DOWNED &mdash; Awaiting Teammate Revive (<span id="downed-timer">15.0</span>s)</div>
+    <button id="propose-prompt" class="propose-pill hidden" type="button">&#10047; [P] Propose</button>
+    <div id="proposal-banner" class="proposal-caption hidden"></div>
+    <div id="tree-cottage-fade" class="tree-cottage-fade"></div>
     <div id="net-banner" class="hidden">Connection lost &mdash; reconnecting...</div>
     <div id="context-lost-banner" class="hidden">Restoring graphics...</div>
 
-    <!-- Bottom HUD: Health, Gloam Notches, Spells -->
+    <!-- Prop Hunt Seeker Blindfold Overlay -->
+    <div id="blindfold-overlay" class="hidden">
+      <div class="blindfold-card">
+        <h3>SEEKER BLINDFOLDED</h3>
+        <p>Your partner is hiding in the meadow...</p>
+        <div id="blindfold-timer" class="blindfold-num">20.0s</div>
+      </div>
+    </div>
+
+    <!-- Bottom HUD: Health / Knockback %, Gloam Notches, Spells -->
     <div id="bottom-hud">
+      <div id="status-pills" class="status-pills"></div>
       <div class="bars-row">
-        <div class="bar-box hp-box">
-          <div class="bar-header"><span>HP</span><span id="hp-val">100</span></div>
+        <div class="bar-box hp-box" id="hp-box">
+          <div class="bar-header"><span id="hp-label">HP</span><span id="hp-val-wrap"><span id="hp-shield-badge" class="hp-shield-badge hidden">+0</span> <span id="hp-val">100</span></span></div>
           <div class="bar-track"><div id="hp-fill" class="bar-fill hp-fill"></div></div>
         </div>
-        <div class="bar-box gloam-box">
+        <div class="bar-box gloam-box" id="gloam-box">
           <div class="bar-header"><span>GLOAM</span><span id="gloam-val">25</span></div>
           <div class="bar-track">
             <div id="gloam-fill" class="bar-fill gloam-fill"></div>
@@ -161,31 +346,31 @@
       </div>
 
       <div id="spell-bar">
-        <div class="spell-slot" data-spell="sparkBolt">
+        <div class="spell-slot" data-slot="lmb" data-spell="sparkBolt">
           <div class="spell-key">LMB</div>
           <div class="spell-name">Spark Bolt</div>
           <div class="spell-cost">Free</div>
           <div class="spell-cd"></div>
         </div>
-        <div class="spell-slot" data-spell="emberLob">
+        <div class="spell-slot" data-slot="rmb" data-spell="emberLob">
           <div class="spell-key">RMB</div>
           <div class="spell-name">Ember Lob</div>
           <div class="spell-cost">35</div>
           <div class="spell-cd"></div>
         </div>
-        <div class="spell-slot" data-spell="windstep">
+        <div class="spell-slot" data-slot="e" data-spell="windstep">
           <div class="spell-key">E</div>
           <div class="spell-name">Windstep</div>
           <div class="spell-cost">20</div>
           <div class="spell-cd"></div>
         </div>
-        <div class="spell-slot" data-spell="stoneWard">
+        <div class="spell-slot" data-slot="q" data-spell="stoneWard">
           <div class="spell-key">Q</div>
           <div class="spell-name">Stone Ward</div>
           <div class="spell-cost">30</div>
           <div class="spell-cd"></div>
         </div>
-        <div class="spell-slot" data-spell="cataclysm">
+        <div class="spell-slot" data-slot="r" data-spell="cataclysm">
           <div class="spell-key">R</div>
           <div class="spell-name">Cataclysm</div>
           <div class="spell-cost">100</div>
@@ -234,6 +419,20 @@
 
         <button class="touch-btn act-jump" id="tbtn-jump">JUMP</button>
         <button class="touch-btn act-attune" id="tbtn-attune">ATTUNE</button>
+        <button class="touch-btn act-morph hidden" id="tbtn-morph">MORPH</button>
+        <button class="touch-btn act-propose hidden" id="tbtn-propose">PROPOSE</button>
+      </div>
+    </div>
+
+    <!-- Partner-Only Synchronized Proposal Choice Overlay -->
+    <div id="proposal-modal" class="hidden">
+      <div class="proposal-card">
+        <div class="proposal-eyebrow">&#10047; Under the Twilight Sky &#10047;</div>
+        <h2 id="proposal-question">Shruti, will you make Yash the happiest wizard?</h2>
+        <div class="proposal-actions">
+          <button id="btn-proposal-accept" class="btn proposal-accept" type="button">&#10047; Accept</button>
+          <button id="btn-proposal-reject" class="btn proposal-reject" type="button">Reject</button>
+        </div>
       </div>
     </div>
 
@@ -293,6 +492,15 @@
       <div class="death-title">FALLEN IN THE MEADOW</div>
       <div id="death-recap">Killed by Unknown</div>
       <div id="respawn-countdown">Respawning in 3.0s...</div>
+      <div id="respawn-element-box" class="respawn-element-box">
+        <span class="field-label">Element on Respawn</span>
+        <div class="element-cards compact" id="death-element-cards">
+          <button type="button" class="el-card" data-element="fire"><span class="el-dot" style="background:#ff5d2e;color:#ff5d2e"></span><strong>Fire</strong></button>
+          <button type="button" class="el-card" data-element="water"><span class="el-dot" style="background:#34b8ff;color:#34b8ff"></span><strong>Water</strong></button>
+          <button type="button" class="el-card" data-element="earth"><span class="el-dot" style="background:#d99834;color:#d99834"></span><strong>Earth</strong></button>
+          <button type="button" class="el-card" data-element="electricity"><span class="el-dot" style="background:#46ecff;color:#46ecff"></span><strong>Electricity</strong></button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -14,7 +14,9 @@ function wrapAngle(a) {
 
 export class AimAssist {
   constructor() {
-    this.enabled = localStorage.getItem('gloam_autoaim') !== '0';
+    const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    const saved = localStorage.getItem('gloam_autoaim');
+    this.enabled = saved !== null ? saved === '1' : isTouch;
     this.currentLock = null;
     this.tmpVec = new THREE.Vector3();
     this.camDir = new THREE.Vector3();
@@ -26,26 +28,50 @@ export class AimAssist {
     if (!this.enabled) this.currentLock = null;
   }
 
-  update(localState, camera, playersMap, localId, world, destroyedProps, wards, isTouch) {
-    if (!this.enabled || !localState || !localState.alive || !playersMap || !world) {
+  update(localState, camera, playersMap, localId, world, destroyedProps, wards, isTouch, enemiesList = null) {
+    if (!this.enabled || !localState || !localState.alive || localState.downed || !playersMap || !world) {
+      this.currentLock = null;
+      return null;
+    }
+    if (world.mode === 'prophunt' && localState.role === 'hider') {
       this.currentLock = null;
       return null;
     }
 
     camera.getWorldDirection(this.camDir);
     const camPos = camera.position;
-    const maxRange = 85;
+    const maxRange = world.mode === 'knockback' ? 6.5 : 85;
     const maxAngleDeg = isTouch ? 21 : 13;
-    const minCos = Math.cos((maxAngleDeg * Math.PI) / 180);
 
     let best = null;
     let bestScore = Infinity;
 
-    for (const [id, p] of playersMap.entries()) {
-      if (id === localId || !p.alive) continue;
+    const candidates = [];
+    if (world.mode === 'horde') {
+      for (const e of enemiesList || []) {
+        if ((e.hp || 0) > 0) {
+          candidates.push({
+            entity: e,
+            chestY: e.y + (e.kind === 'golem' ? 1.45 : e.kind === 'acolyte' ? 1.05 : 0.9),
+            headY: e.y + (e.kind === 'golem' ? 2.35 : e.kind === 'acolyte' ? 1.55 : 1.35),
+          });
+        }
+      }
+    } else {
+      for (const [id, p] of playersMap.entries()) {
+        if (id === localId || !p.alive) continue;
+        candidates.push({
+          entity: p,
+          chestY: p.y + (p.crouching ? 0.68 : 1.12),
+          headY: p.y + (p.crouching ? 0.98 : 1.56),
+        });
+      }
+    }
 
-      const chestY = p.y + (p.crouching ? 0.68 : 1.12);
-      const headY = p.y + (p.crouching ? 0.98 : 1.56);
+    for (const c of candidates) {
+      const p = c.entity;
+      const chestY = c.chestY;
+      const headY = c.headY;
       const dx = p.x - camPos.x;
       const dy = chestY - camPos.y;
       const dz = p.z - camPos.z;
@@ -57,8 +83,8 @@ export class AimAssist {
       const effectiveMinCos = Math.cos(((maxAngleDeg + closeBonus) * Math.PI) / 180);
       if (dot < effectiveMinCos) continue;
 
-      // Sticky bonus if already locked onto this wizard
-      const stickyBonus = this.currentLock && this.currentLock.player.id === id ? -2.5 : 0;
+      // Sticky bonus if already locked onto this target
+      const stickyBonus = this.currentLock && this.currentLock.player.id === p.id ? -2.5 : 0;
 
       const camOrigin = { x: camPos.x, y: camPos.y, z: camPos.z };
       const visible =

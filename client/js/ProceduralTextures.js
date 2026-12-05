@@ -3,6 +3,7 @@
 // terracotta roof shingles, wood, bark, foliage, woven cloth, and glowing spell circles.
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 function makeCanvas(size) {
   const c = document.createElement('canvas');
@@ -335,5 +336,323 @@ export function createProceduralTextures(onProgress) {
   }
 
   report(1.0, 'Meadow ready!');
+  pack.models = {};
   return pack;
+}
+
+function normalizeModelOnGround(root, targetHeight) {
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const maxDim = Math.max(0.001, size.y || size.x || size.z);
+  const scale = targetHeight / maxDim;
+  root.scale.setScalar(scale);
+  root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+  root.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+  const wrapper = new THREE.Group();
+  wrapper.add(root);
+  return wrapper;
+}
+
+export async function loadOnlineAssetPack(pack, onProgress) {
+  const texLoader = new THREE.TextureLoader();
+  const gltfLoader = new GLTFLoader();
+
+  const loadTex = (url, repX, repY, srgb) =>
+    new Promise((resolve) => {
+      texLoader.load(
+        url,
+        (t) => {
+          t.wrapS = THREE.RepeatWrapping;
+          t.wrapT = THREE.RepeatWrapping;
+          t.repeat.set(repX, repY);
+          if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+          resolve(t);
+        },
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  const loadGltf = (url, targetHeight) =>
+    new Promise((resolve) => {
+      gltfLoader.load(
+        url,
+        (gltf) => resolve(normalizeModelOnGround(gltf.scene, targetHeight)),
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  const work = (async () => {
+    if (onProgress) onProgress(0.84, 'Loading PBR meadow & cobblestone packs...');
+    const [mDiff, mNor, cDiff, cNor, flower, gazania, lantern] = await Promise.all([
+      loadTex('/assets/textures/meadow_diff_1k.jpg', 34, 34, true),
+      loadTex('/assets/textures/meadow_nor_1k.jpg', 34, 34, false),
+      loadTex('/assets/textures/cobble_diff_1k.jpg', 10, 10, true),
+      loadTex('/assets/textures/cobble_nor_1k.jpg', 10, 10, false),
+      loadGltf('/assets/models/Flower.glb', 0.65),
+      loadGltf('/assets/models/flower_gazania/flower_gazania_1k.gltf', 0.45),
+      loadGltf('/assets/models/lantern/Lantern_01_1k.gltf', 0.72),
+    ]);
+    if (mDiff) pack.pbrMeadowDiff = mDiff;
+    if (mNor) pack.pbrMeadowNor = mNor;
+    if (cDiff) pack.pbrCobbleDiff = cDiff;
+    if (cNor) pack.pbrCobbleNor = cNor;
+    pack.models = { flower, gazania, lantern };
+    if (onProgress) onProgress(1.0, 'Sunlit & Twilight packs ready!');
+  })();
+
+  // Non-blocking safety timeout on slow connections
+  const timeout = new Promise((resolve) => setTimeout(resolve, 6000));
+  await Promise.race([work, timeout]);
+  return pack;
+}
+
+// Sculpted glowing 3D Proposal Rose (stem, leaves, calyx, spiral crimson/rose-gold petals)
+export function createProposalRose() {
+  const grp = new THREE.Group();
+
+  const stemMat = new THREE.MeshStandardMaterial({ color: '#2b6b3a', roughness: 0.72 });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.52, 7), stemMat);
+  stem.position.y = 0.25;
+  grp.add(stem);
+
+  const leafGeo = new THREE.ConeGeometry(0.055, 0.14, 5);
+  leafGeo.scale(1.0, 1.0, 0.28);
+  for (let i = 0; i < 2; i++) {
+    const leaf = new THREE.Mesh(leafGeo, stemMat);
+    leaf.position.set(i === 0 ? 0.05 : -0.05, 0.24 + i * 0.09, 0);
+    leaf.rotation.z = i === 0 ? -0.95 : 0.95;
+    leaf.rotation.x = 0.35;
+    grp.add(leaf);
+  }
+
+  const petalMat = new THREE.MeshStandardMaterial({
+    color: '#ff4f7d',
+    emissive: '#ff6ba0',
+    emissiveIntensity: 0.75,
+    roughness: 0.28,
+    side: THREE.DoubleSide,
+  });
+  const innerMat = new THREE.MeshStandardMaterial({
+    color: '#ff96b8',
+    emissive: '#ffd59e',
+    emissiveIntensity: 1.05,
+    roughness: 0.2,
+    side: THREE.DoubleSide,
+  });
+
+  const head = new THREE.Group();
+  head.position.y = 0.53;
+  grp.add(head);
+
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), innerMat);
+  head.add(core);
+
+  const petalGeo = new THREE.SphereGeometry(0.075, 7, 5, 0, Math.PI * 1.15, 0, Math.PI * 0.75);
+  for (let ring = 0; ring < 2; ring++) {
+    const count = ring === 0 ? 5 : 7;
+    const radius = ring === 0 ? 0.042 : 0.075;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + ring * 0.4;
+      const petal = new THREE.Mesh(petalGeo, ring === 0 ? innerMat : petalMat);
+      petal.position.set(Math.cos(a) * radius, ring * 0.01 - 0.01, Math.sin(a) * radius);
+      petal.rotation.y = -a + Math.PI * 0.5;
+      petal.rotation.x = ring === 0 ? 0.28 : 0.58;
+      petal.scale.set(0.95 + ring * 0.2, 1.1, 0.85);
+      head.add(petal);
+    }
+  }
+
+  const glow = new THREE.PointLight('#ff9ac2', 1.4, 5.5, 1.5);
+  glow.position.y = 0.56;
+  grp.add(glow);
+
+  return grp;
+}
+
+// Carved gnarled bark plaque etched with glowing warm-gold "Y ♥ S"
+export function createCarvedBarkTextures() {
+  const w = 512;
+  const h = 256;
+  const colC = makeCanvas(w);
+  colC.height = h;
+  const ctx = colC.getContext('2d');
+
+  const emC = makeCanvas(w);
+  emC.height = h;
+  const eCtx = emC.getContext('2d');
+
+  // Rich gnarled bark backdrop
+  ctx.fillStyle = '#4a3221';
+  ctx.fillRect(0, 0, w, h);
+  const rand = mkRng(808);
+  for (let x = 0; x < w; x += 4) {
+    const v = Math.floor(42 + rand() * 38);
+    ctx.fillStyle = `rgba(${v + 26}, ${v + 8}, ${v - 8}, 0.55)`;
+    ctx.fillRect(x, 0, 2 + rand() * 3, h);
+  }
+  // Subtle wood grain crevices
+  ctx.strokeStyle = 'rgba(22, 12, 6, 0.5)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 28; i++) {
+    const x = rand() * w;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + (rand() - 0.5) * 20, h * 0.33, x + (rand() - 0.5) * 20, h * 0.66, x + (rand() - 0.5) * 14, h);
+    ctx.stroke();
+  }
+
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, w, h);
+
+  // Subtle carved heart outline framing "Y ♥ S"
+  const drawEtch = (targetCtx, isEmissive) => {
+    targetCtx.save();
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.font = 'bold 88px Georgia, "Times New Roman", serif';
+
+    if (isEmissive) {
+      targetCtx.shadowColor = '#ffb84d';
+      targetCtx.shadowBlur = 22;
+      targetCtx.fillStyle = '#ffe28a';
+      targetCtx.strokeStyle = '#ffae38';
+      targetCtx.lineWidth = 3;
+    } else {
+      // Deeply carved bevel shadow
+      targetCtx.fillStyle = '#241308';
+      targetCtx.fillText('Y  ♥  S', w * 0.5 + 3, h * 0.53 + 3);
+      targetCtx.fillStyle = '#ffd778';
+      targetCtx.strokeStyle = '#9c5a18';
+      targetCtx.lineWidth = 3;
+    }
+    targetCtx.strokeText('Y  ♥  S', w * 0.5, h * 0.53);
+    targetCtx.fillText('Y  ♥  S', w * 0.5, h * 0.53);
+
+    // Carved oval/heart flourish around etching
+    targetCtx.beginPath();
+    targetCtx.lineWidth = 3;
+    targetCtx.strokeStyle = isEmissive ? 'rgba(255, 200, 95, 0.65)' : 'rgba(255, 195, 90, 0.55)';
+    targetCtx.ellipse(w * 0.5, h * 0.52, 205, 86, 0, 0, Math.PI * 2);
+    targetCtx.stroke();
+    targetCtx.restore();
+  };
+
+  drawEtch(ctx, false);
+  drawEtch(eCtx, true);
+
+  const map = new THREE.CanvasTexture(colC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+
+  const emissiveMap = new THREE.CanvasTexture(emC);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.needsUpdate = true;
+
+  return { map, emissiveMap };
+}
+
+// Luminous wooden plaque reading "I Love You Shruti"
+export function createLoveBoardTextures() {
+  const w = 1024;
+  const h = 512;
+  const colC = makeCanvas(w);
+  colC.height = h;
+  const ctx = colC.getContext('2d');
+
+  const emC = makeCanvas(w);
+  emC.height = h;
+  const eCtx = emC.getContext('2d');
+
+  // Warm polished dark heartwood background
+  const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.62);
+  bgGrad.addColorStop(0, '#5a2b24');
+  bgGrad.addColorStop(0.55, '#3b1c19');
+  bgGrad.addColorStop(1, '#241012');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  const rand = mkRng(909);
+  for (let y = 0; y < h; y += 3) {
+    const alpha = 0.04 + rand() * 0.06;
+    ctx.fillStyle = `rgba(255, 196, 150, ${alpha})`;
+    ctx.fillRect(0, y, w, 1.5);
+  }
+
+  eCtx.fillStyle = '#080204';
+  eCtx.fillRect(0, 0, w, h);
+  const emGlow = eCtx.createRadialGradient(w * 0.5, h * 0.5, 30, w * 0.5, h * 0.5, w * 0.52);
+  emGlow.addColorStop(0, 'rgba(95, 35, 42, 0.65)');
+  emGlow.addColorStop(1, 'rgba(10, 2, 4, 0)');
+  eCtx.fillStyle = emGlow;
+  eCtx.fillRect(0, 0, w, h);
+
+  const drawBoardArt = (targetCtx, isEmissive) => {
+    targetCtx.save();
+
+    // Ornate double rose-gold border
+    targetCtx.strokeStyle = isEmissive ? '#ffb974' : '#f4bf7a';
+    targetCtx.lineWidth = 8;
+    targetCtx.strokeRect(26, 26, w - 52, h - 52);
+
+    targetCtx.strokeStyle = isEmissive ? '#ff8cb8' : '#f28bb2';
+    targetCtx.lineWidth = 3;
+    targetCtx.strokeRect(42, 42, w - 84, h - 84);
+
+    // Top decorative heart & sparkles
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.font = '36px Georgia, serif';
+    targetCtx.fillStyle = isEmissive ? '#ff8ebb' : '#ffa8ca';
+    if (isEmissive) {
+      targetCtx.shadowColor = '#ff72a8';
+      targetCtx.shadowBlur = 18;
+    }
+    targetCtx.fillText('✦   ♥   ✦', w * 0.5, 108);
+
+    // Main luminous inscription: "I Love You Shruti"
+    targetCtx.font = 'bold 88px Georgia, "Palatino Linotype", "Times New Roman", serif';
+    if (isEmissive) {
+      targetCtx.shadowColor = '#ffbe78';
+      targetCtx.shadowBlur = 28;
+      targetCtx.fillStyle = '#fff1d6';
+    } else {
+      targetCtx.fillStyle = '#240b0e';
+      targetCtx.fillText('I Love You Shruti', w * 0.5 + 3, h * 0.53 + 4);
+      targetCtx.fillStyle = '#fff0d4';
+    }
+    targetCtx.fillText('I Love You Shruti', w * 0.5, h * 0.53);
+
+    // Bottom flourish
+    targetCtx.font = 'italic 32px Georgia, serif';
+    targetCtx.fillStyle = isEmissive ? '#ffd4a3' : '#f5c794';
+    if (isEmissive) {
+      targetCtx.shadowColor = '#ff98be';
+      targetCtx.shadowBlur = 14;
+    }
+    targetCtx.fillText('Forever & Always  •  Y ♥ S', w * 0.5, h - 102);
+    targetCtx.restore();
+  };
+
+  drawBoardArt(ctx, false);
+  drawBoardArt(eCtx, true);
+
+  const map = new THREE.CanvasTexture(colC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+
+  const emissiveMap = new THREE.CanvasTexture(emC);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.needsUpdate = true;
+
+  return { map, emissiveMap };
 }

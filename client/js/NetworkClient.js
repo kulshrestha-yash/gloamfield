@@ -140,9 +140,28 @@ export class NetworkClient {
       });
     }
 
+    const enemies = [];
+    if (Array.isArray(b.enemies) && b.enemies.length > 0) {
+      const enemyA = new Map((a.enemies || []).map((e) => [e.id, e]));
+      for (const eb of b.enemies) {
+        const ea = enemyA.get(eb.id);
+        if (!ea || Math.hypot(eb.x - ea.x, eb.z - ea.z) > 10) {
+          enemies.push(eb);
+          continue;
+        }
+        enemies.push({
+          ...eb,
+          x: ea.x + (eb.x - ea.x) * t,
+          y: ea.y + (eb.y - ea.y) * t,
+          z: ea.z + (eb.z - ea.z) * t,
+        });
+      }
+    }
+
     return {
       latest: b,
       players,
+      enemies,
     };
   }
 }

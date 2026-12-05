@@ -121,19 +121,59 @@ export class AudioManager {
     const vol = this.distanceGain(dist);
     const now = this.ctx.currentTime;
 
-    if (spell === 'sparkBolt') {
+    if (spell === 'sparkBolt' || spell === 'cinderBolt') {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(760, now);
-      osc.frequency.exponentialRampToValueAtTime(220, now + 0.11);
-      g.gain.setValueAtTime(0.24 * vol, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.type = spell === 'cinderBolt' ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(spell === 'cinderBolt' ? 520 : 760, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.12);
+      g.gain.setValueAtTime(0.22 * vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
       osc.connect(g);
       g.connect(this.master);
       osc.start(now);
-      osc.stop(now + 0.13);
-    } else if (spell === 'emberLob') {
+      osc.stop(now + 0.14);
+    } else if (spell === 'aquaLance') {
+      this.playNoise(0.11, 1600, 0.22 * vol, 'bandpass');
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.1);
+      g.gain.setValueAtTime(0.18 * vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } else if (spell === 'stoneShard') {
+      this.playNoise(0.14, 340, 0.28 * vol, 'lowpass');
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.14);
+      g.gain.setValueAtTime(0.18 * vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    } else if (spell === 'arcBolt' || spell === 'chainLightning') {
+      const isChain = spell === 'chainLightning';
+      this.playNoise(isChain ? 0.2 : 0.08, 2800, (isChain ? 0.35 : 0.2) * vol, 'highpass');
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(isChain ? 1400 : 1200, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + (isChain ? 0.18 : 0.08));
+      g.gain.setValueAtTime((isChain ? 0.24 : 0.16) * vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (isChain ? 0.19 : 0.09));
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else if (spell === 'emberLob' || spell === 'fireEmberLob' || spell === 'firewall') {
       this.playNoise(0.26, 520, 0.35 * vol, 'bandpass');
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
@@ -146,9 +186,23 @@ export class AudioManager {
       g.connect(this.master);
       osc.start(now);
       osc.stop(now + 0.26);
-    } else if (spell === 'windstep') {
-      this.playNoise(0.28, 1200, 0.38 * vol, 'highpass');
-    } else if (spell === 'stoneWard') {
+    } else if (spell === 'tidalSurge' || spell === 'healingSpring' || spell === 'mistStep') {
+      this.playNoise(0.28, 950, 0.34 * vol, 'bandpass');
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(spell === 'healingSpring' ? 520 : 320, now);
+      osc.frequency.exponentialRampToValueAtTime(spell === 'healingSpring' ? 780 : 180, now + 0.25);
+      g.gain.setValueAtTime(0.18 * vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.27);
+    } else if (spell === 'windstep' || spell === 'flameDash' || spell === 'voltBlink') {
+      this.playNoise(0.24, spell === 'voltBlink' ? 2400 : 1200, 0.36 * vol, 'highpass');
+    } else if (spell === 'stoneWard' || spell === 'seismicSlam' || spell === 'earthenSurge') {
+      this.playNoise(0.22, 280, 0.36 * vol, 'lowpass');
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'square';
@@ -160,6 +214,8 @@ export class AudioManager {
       g.connect(this.master);
       osc.start(now);
       osc.stop(now + 0.31);
+    } else if (spell === 'staticField') {
+      this.playNoise(0.2, 2000, 0.28 * vol, 'bandpass');
     }
   }
 
@@ -200,20 +256,22 @@ export class AudioManager {
     osc.stop(now + 1.5);
   }
 
-  playHitMarker() {
+  playHitMarker(hitType = 'normal') {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(1150, now);
-    osc.frequency.exponentialRampToValueAtTime(680, now + 0.06);
-    g.gain.setValueAtTime(0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.type = hitType === 'shield' ? 'triangle' : 'sine';
+    const fStart = hitType === 'kill' ? 1480 : hitType === 'shield' ? 920 : 1150;
+    const fEnd = hitType === 'kill' ? 880 : hitType === 'shield' ? 1240 : 680;
+    osc.frequency.setValueAtTime(fStart, now);
+    osc.frequency.exponentialRampToValueAtTime(fEnd, now + 0.07);
+    g.gain.setValueAtTime(hitType === 'kill' ? 0.3 : 0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
     osc.connect(g);
     g.connect(this.master);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + 0.09);
   }
 
   playKillChime() {
@@ -231,6 +289,149 @@ export class AudioManager {
       osc.start(now + i * 0.07);
       osc.stop(now + i * 0.07 + 0.26);
     }
+  }
+
+  playProposalChime() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const now = this.ctx.currentTime;
+    const notes = [392.0, 493.88, 587.33, 739.99, 987.77, 1174.66];
+    notes.forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = now + i * 0.14;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.18, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.45);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 1.5);
+    });
+  }
+
+  playTreeCottageMelody() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Soft romantic celesta/harp chime progression over ~6.8 seconds
+    const melody = [
+      { f: 523.25, t: 0.0, d: 1.4, v: 0.14 },   // C5
+      { f: 659.25, t: 0.42, d: 1.4, v: 0.14 },  // E5
+      { f: 783.99, t: 0.84, d: 1.6, v: 0.15 },  // G5
+      { f: 987.77, t: 1.32, d: 1.8, v: 0.14 },  // B5
+      { f: 880.0, t: 1.95, d: 1.5, v: 0.14 },   // A5
+      { f: 783.99, t: 2.5, d: 1.6, v: 0.14 },   // G5
+      { f: 659.25, t: 3.1, d: 1.5, v: 0.13 },   // E5
+      { f: 587.33, t: 3.7, d: 1.4, v: 0.13 },   // D5
+      { f: 659.25, t: 4.25, d: 1.5, v: 0.14 },  // E5
+      { f: 783.99, t: 4.8, d: 1.7, v: 0.15 },   // G5
+      { f: 1046.5, t: 5.45, d: 2.4, v: 0.16 },  // C6
+      { f: 523.25, t: 5.45, d: 2.4, v: 0.09 },  // Warm C5 octave pad
+    ];
+
+    for (const note of melody) {
+      const osc = this.ctx.createOscillator();
+      const shimmer = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = note.f;
+      shimmer.type = 'triangle';
+      shimmer.frequency.value = note.f * 2;
+
+      const sg = this.ctx.createGain();
+      sg.gain.value = 0.16;
+
+      const t = now + note.t;
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(note.v, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + note.d);
+
+      osc.connect(g);
+      shimmer.connect(sg);
+      sg.connect(g);
+      g.connect(this.master);
+
+      osc.start(t);
+      shimmer.start(t);
+      osc.stop(t + note.d + 0.05);
+      shimmer.stop(t + note.d + 0.05);
+    }
+  }
+
+  playFirework() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    this.playNoise(0.32, 1800, 0.34, 'bandpass');
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(65, now + 0.22);
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  playRibbit() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (const [i, base] of [190, 235].entries()) {
+      const t = now + i * 0.16;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.65, t + 0.09);
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    }
+  }
+
+  playMorphPoof() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    this.playNoise(0.2, 950, 0.28, 'bandpass');
+  }
+
+  playRoundHorn() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(329.63, now);
+    osc.frequency.exponentialRampToValueAtTime(440.0, now + 0.25);
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.46);
+  }
+
+  playMeleeSwing(heavy = false, dist = 0) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const vol = this.distanceGain(dist);
+    this.playNoise(heavy ? 0.26 : 0.14, heavy ? 700 : 1400, (heavy ? 0.45 : 0.3) * vol, 'bandpass');
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(heavy ? 240 : 420, now);
+    osc.frequency.exponentialRampToValueAtTime(heavy ? 90 : 180, now + (heavy ? 0.22 : 0.12));
+    g.gain.setValueAtTime((heavy ? 0.24 : 0.16) * vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.24 : 0.13));
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + (heavy ? 0.25 : 0.14));
   }
 
   playNoise(duration, filterFreq, volume, filterType = 'lowpass') {

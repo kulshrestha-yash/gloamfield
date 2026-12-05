@@ -1,7 +1,7 @@
 // Shared 2.5D physics, movement step, collision resolution, and ray/swept-sphere hits.
 // Used identically by server authoritative tick and client prediction.
 
-import { CONFIG } from './config.js';
+import { CONFIG, getWorldBounds } from './config.js';
 import { getTerrainHeight } from './heightmap.js';
 
 export function clamp(v, min, max) {
@@ -106,8 +106,9 @@ export function resolvePlayerCollisions(pos, radius, height, world, destroyedPro
 
 export function stepPlayerMovement(state, input, dt, world, destroyedProps, wards) {
   const cfg = CONFIG.player;
-  const boundaryStart = CONFIG.world.softBoundaryStart;
-  const maxHalf = CONFIG.world.halfSize;
+  const bounds = getWorldBounds(world.mode || 'pvp');
+  const boundaryStart = bounds.softBoundaryStart;
+  const maxHalf = bounds.halfSize;
 
   // Attuning roots the player
   const isAttuning = !!input.attune && state.grounded;
@@ -117,19 +118,36 @@ export function stepPlayerMovement(state, input, dt, world, destroyedProps, ward
   state.crouching = isCrouching;
   state.attuning = isAttuning;
 
+  if (state.knockbackTimer > 0) {
+    state.knockbackTimer = Math.max(0, state.knockbackTimer - dt);
+  }
+
   // Windstep active dash overrides normal horizontal velocity
   if (state.dashTimer > 0) {
     state.dashTimer = Math.max(0, state.dashTimer - dt);
     state.vx = state.dashVx;
     state.vz = state.dashVz;
+  } else if (state.knockbackTimer > 0) {
+    // Preserve horizontal Smash launch momentum cleanly with tiny DI air steer & minimal drag
+    const drag = Math.max(0, 1 - 0.55 * dt);
+    state.vx *= drag;
+    state.vz *= drag;
+    const sinY = Math.sin(input.yaw);
+    const cosY = Math.cos(input.yaw);
+    const diX = (-sinY * input.moveF + cosY * input.moveR) * 2.2 * dt;
+    const diZ = (-cosY * input.moveF - sinY * input.moveR) * 2.2 * dt;
+    state.vx += diX;
+    state.vz += diZ;
   } else {
-    const speed = isAttuning
+    const mult = clamp(state.speedMult || 1.0, 0.25, 2.2);
+    const baseSpeed = isAttuning
       ? 0
       : isCrouching
       ? cfg.crouchSpeed
       : isSprinting
       ? cfg.sprintSpeed
       : cfg.walkSpeed;
+    const speed = baseSpeed * mult;
 
     // Input direction relative to yaw (yaw=0 looks along -Z)
     const sinY = Math.sin(input.yaw);
@@ -188,7 +206,7 @@ export function stepPlayerMovement(state, input, dt, world, destroyedProps, ward
   resolvePlayerCollisions(pos, cfg.radius, height, world, destroyedProps, wards);
 
   // Terrain ground clamp
-  const groundY = getTerrainHeight(pos.x, pos.z, world.seed);
+  const groundY = getTerrainHeight(pos.x, pos.z, world.seed, world.mode || 'pvp');
   if (pos.y <= groundY) {
     pos.y = groundY;
     state.vy = 0;
@@ -205,7 +223,7 @@ export function stepPlayerMovement(state, input, dt, world, destroyedProps, ward
 }
 
 // Segment vs 3D AABB/OBB (with height) intersection, returns t in [0, 1] or null
-function segmentVsOBB(p0, p1, radius, box) {
+export function segmentVsOBB(p0, p1, radius, box) {
   const dx = p1.x - p0.x;
   const dy = p1.y - p0.y;
   const dz = p1.z - p0.z;
@@ -344,12 +362,13 @@ export function traceSegmentWorld(p0, p1, radius, world, destroyedProps, wards) 
 
   // Terrain check via 6 sub-steps
   const steps = 6;
+  const worldMode = world.mode || 'pvp';
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const px = p0.x + (p1.x - p0.x) * t;
     const py = p0.y + (p1.y - p0.y) * t;
     const pz = p0.z + (p1.z - p0.z) * t;
-    const gy = getTerrainHeight(px, pz, world.seed);
+    const gy = getTerrainHeight(px, pz, world.seed, worldMode);
     if (py <= gy + radius * 0.6) {
       // Binary refine
       let lo = (i - 1) / steps;
@@ -359,7 +378,7 @@ export function traceSegmentWorld(p0, p1, radius, world, destroyedProps, wards) 
         const mx = p0.x + (p1.x - p0.x) * mid;
         const my = p0.y + (p1.y - p0.y) * mid;
         const mz = p0.z + (p1.z - p0.z) * mid;
-        if (my <= getTerrainHeight(mx, mz, world.seed) + radius * 0.6) hi = mid;
+        if (my <= getTerrainHeight(mx, mz, world.seed, worldMode) + radius * 0.6) hi = mid;
         else lo = mid;
       }
       bestT = hi;
@@ -407,10 +426,18 @@ export function traceSegmentWorld(p0, p1, radius, world, destroyedProps, wards) 
   return null;
 }
 
-// Simple line-of-sight check between two 3D points (ignores tree canopies? Wait: prompt says "canopies only block sight"!)
-export function hasLineOfSight(p0, p1, world, destroyedProps, wards, checkCanopies = true) {
+// Simple line-of-sight check between two 3D points (canopies and Firewalls can block sight)
+export function hasLineOfSight(p0, p1, world, destroyedProps, wards, checkCanopies = true, sightWalls = null) {
   if (traceSegmentWorld(p0, p1, 0.05, world, destroyedProps, wards)) {
     return false;
+  }
+  if (sightWalls) {
+    for (let i = 0; i < sightWalls.length; i++) {
+      const fw = sightWalls[i];
+      if (fw.kind === 'firewall' && fw.ttl > 0 && segmentVsOBB(p0, p1, 0.04, fw) !== null) {
+        return false;
+      }
+    }
   }
   if (checkCanopies) {
     for (let i = 0; i < world.trees.length; i++) {
@@ -427,4 +454,304 @@ export function hasLineOfSight(p0, p1, world, destroyedProps, wards, checkCanopi
     }
   }
   return true;
+}
+
+export function computeCameraPose(state, shoulderVal, world, destroyedProps, wards) {
+  const camCfg = CONFIG.camera;
+  const sh = clamp(Number.isFinite(shoulderVal) ? shoulderVal : (state.shoulder === -1 ? -1 : 1), -1, 1);
+  const eyeH = state.crouching ? camCfg.heightCrouching : camCfg.heightStanding;
+  const pivot = { x: state.x, y: state.y + eyeH, z: state.z };
+
+  const cosP = Math.cos(state.pitch);
+  const sinP = Math.sin(state.pitch);
+  const sinY = Math.sin(state.yaw);
+  const cosY = Math.cos(state.yaw);
+
+  const lookDir = {
+    x: -sinY * cosP,
+    y: sinP,
+    z: -cosY * cosP,
+  };
+  const right = { x: cosY, y: 0, z: -sinY };
+
+  const desired = {
+    x: pivot.x - lookDir.x * camCfg.distance + right.x * camCfg.shoulderOffset * sh,
+    y: pivot.y - lookDir.y * camCfg.distance + 0.15,
+    z: pivot.z - lookDir.z * camCfg.distance + right.z * camCfg.shoulderOffset * sh,
+  };
+
+  let camPos = desired;
+  if (world) {
+    const hit = traceSegmentWorld(pivot, desired, camCfg.collisionRadius, world, destroyedProps, wards);
+    if (hit) {
+      camPos = {
+        x: hit.x + lookDir.x * 0.16,
+        y: Math.max(hit.y + 0.1, pivot.y - 0.5),
+        z: hit.z + lookDir.z * 0.16,
+      };
+    }
+  }
+
+  const muzzle = {
+    x: state.x + right.x * 0.42 * sh - sinY * 0.55,
+    y: state.y + (state.crouching ? 0.95 : 1.42),
+    z: state.z + right.z * 0.42 * sh - cosY * 0.55,
+  };
+
+  return { pivot, camPos, lookDir, right, muzzle, shoulder: sh };
+}
+
+export function computeCrosshairWorldHit(
+  pose,
+  maxDist = 110,
+  world,
+  destroyedProps,
+  wards,
+  targets = null,
+  ignoreId = null
+) {
+  const { pivot, camPos, lookDir, muzzle } = pose;
+  const farEnd = {
+    x: camPos.x + lookDir.x * maxDist,
+    y: camPos.y + lookDir.y * maxDist,
+    z: camPos.z + lookDir.z * maxDist,
+  };
+
+  const worldHit = world ? traceSegmentWorld(camPos, farEnd, 0.04, world, destroyedProps, wards) : null;
+  let bestT = worldHit ? worldHit.t : 2;
+  let hitKind = worldHit ? worldHit.kind : null;
+  let hitId = worldHit ? worldHit.id : null;
+  let hitTarget = null;
+
+  if (targets) {
+    for (let i = 0; i < targets.length; i++) {
+      const tgt = targets[i];
+      if (!tgt || tgt.id === ignoreId) continue;
+      if (tgt.alive === false || tgt.downed) continue;
+      if (tgt.hp !== undefined && tgt.hp <= 0) continue;
+
+      const h = tgt.height !== undefined ? tgt.height : (tgt.crouching ? CONFIG.player.crouchHeight : CONFIG.player.standHeight);
+      const r = tgt.radius !== undefined ? tgt.radius : CONFIG.player.radius;
+      const t = sweptSphereVsCapsule(camPos, farEnd, 0.04, tgt, h, r);
+      if (t !== null && t < bestT) {
+        const px = camPos.x + (farEnd.x - camPos.x) * t;
+        const py = camPos.y + (farEnd.y - camPos.y) * t;
+        const pz = camPos.z + (farEnd.z - camPos.z) * t;
+        // Only converge on targets in front of the player's eye pivot
+        const fwdDot = (px - pivot.x) * lookDir.x + (py - pivot.y) * lookDir.y + (pz - pivot.z) * lookDir.z;
+        if (fwdDot > 0.25) {
+          bestT = t;
+          hitKind = 'target';
+          hitId = tgt.id;
+          hitTarget = tgt;
+        }
+      }
+    }
+  }
+
+  let point;
+  let dist;
+  if (bestT <= 1) {
+    point = {
+      x: camPos.x + (farEnd.x - camPos.x) * bestT,
+      y: camPos.y + (farEnd.y - camPos.y) * bestT,
+      z: camPos.z + (farEnd.z - camPos.z) * bestT,
+    };
+    dist = bestT * maxDist;
+    // Prevent backward shot if geometry is closer to camera than the muzzle plane
+    const muzzleFwd = (point.x - muzzle.x) * lookDir.x + (point.y - muzzle.y) * lookDir.y + (point.z - muzzle.z) * lookDir.z;
+    if (muzzleFwd < 0.2) {
+      // Shift spawn origin back toward eye pivot so point-blank shots travel forward cleanly along lookDir
+      const dx = point.x - pivot.x;
+      const dy = point.y - pivot.y;
+      const dz = point.z - pivot.z;
+      const dLen = Math.hypot(dx, dy, dz);
+      if (dLen > 0.2) {
+        return {
+          point,
+          dist,
+          hitKind,
+          hitId,
+          hitTarget,
+          spawnOrigin: { x: pivot.x, y: pivot.y - 0.12, z: pivot.z },
+          shotDir: { x: dx / dLen, y: dy / dLen, z: dz / dLen },
+        };
+      }
+    }
+  } else {
+    point = farEnd;
+    dist = maxDist;
+  }
+
+  const dx = point.x - muzzle.x;
+  const dy = point.y - muzzle.y;
+  const dz = point.z - muzzle.z;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return {
+    point,
+    dist,
+    hitKind,
+    hitId,
+    hitTarget,
+    spawnOrigin: muzzle,
+    shotDir: { x: dx / len, y: dy / len, z: dz / len },
+  };
+}
+
+export function findNearestMorphableProp(world, x, z, destroyedProps, maxDist = CONFIG.prophunt.morphRange) {
+  if (!world) return null;
+  let best = null;
+  let bestDist = maxDist;
+
+  for (const r of world.rocks || []) {
+    if (destroyedProps && destroyedProps.has(r.id)) continue;
+    const d = Math.max(0, Math.hypot(r.x - x, r.z - z) - (r.radius || 1) * 0.5);
+    if (d < bestDist) {
+      bestDist = d;
+      best = {
+        id: r.id,
+        kind: 'rock',
+        label: 'Boulder',
+        variant: r.variant || 0,
+        scale: clamp(r.radius || 1.2, 0.7, 2.2),
+        dist: d,
+      };
+    }
+  }
+
+  for (const t of world.trees || []) {
+    if (destroyedProps && destroyedProps.has(t.id)) continue;
+    const d = Math.hypot(t.x - x, t.z - z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = {
+        id: t.id,
+        kind: 'tree',
+        label: 'Meadow Tree',
+        variant: t.variant || 0,
+        scale: clamp(t.scale || 1.0, 0.6, 1.3),
+        dist: d,
+      };
+    }
+  }
+
+  for (const c of world.cottages || []) {
+    if (c.isTreeCottage) continue;
+    const footprintPad = Math.max(c.width || 6, c.depth || 6) * 0.5;
+    const d = Math.max(0, Math.hypot(c.x - x, c.z - z) - footprintPad);
+    if (d < bestDist) {
+      bestDist = d;
+      best = {
+        id: c.id,
+        kind: 'cottage',
+        label: 'Cottage',
+        variant: c.hasRoof ? 1 : 0,
+        scale: 0.42,
+        dist: d,
+      };
+    }
+  }
+
+  return best;
+}
+
+export function getTreeCottageActorPose(tc, isLeft, startPos, elapsed, world) {
+  if (!tc) return null;
+  const smooth = (a, b, x) => {
+    const u = clamp((x - a) / (b - a), 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+
+  const lxTarget = isLeft ? -0.43 : 0.43;
+  const lzStart = 4.35;
+  const lzEnd = -0.45;
+
+  const startWorldX = tc.x + lxTarget * tc.cos - lzStart * tc.sin;
+  const startWorldZ = tc.z + lxTarget * tc.sin + lzStart * tc.cos;
+  const endWorldX = tc.x + lxTarget * tc.cos - lzEnd * tc.sin;
+  const endWorldZ = tc.z + lxTarget * tc.sin + lzEnd * tc.cos;
+
+  let wx, wz;
+  if (elapsed < 0.9 && startPos) {
+    const t = smooth(0.0, 0.9, elapsed);
+    wx = startPos.x + (startWorldX - startPos.x) * t;
+    wz = startPos.z + (startWorldZ - startPos.z) * t;
+  } else if (elapsed < 1.55) {
+    wx = startWorldX;
+    wz = startWorldZ;
+  } else if (elapsed < 5.05) {
+    const t = smooth(1.55, 5.05, elapsed);
+    wx = startWorldX + (endWorldX - startWorldX) * t;
+    wz = startWorldZ + (endWorldZ - startWorldZ) * t;
+  } else {
+    wx = endWorldX;
+    wz = endWorldZ;
+  }
+
+  const wy = world ? getTerrainHeight(wx, wz, world.seed, world.mode || 'pvp') : tc.y;
+  return {
+    x: wx,
+    y: wy,
+    z: wz,
+    yaw: -tc.rotY,
+  };
+}
+
+export function resolveGroundTarget(state, pose, maxRange, defaultDist, world, destroyedProps, wards) {
+  const { camPos, lookDir } = pose;
+  const bounds = getWorldBounds(world.mode || 'pvp');
+  const rayDist = Math.max(maxRange + 8, 65);
+  const farEnd = {
+    x: camPos.x + lookDir.x * rayDist,
+    y: camPos.y + lookDir.y * rayDist,
+    z: camPos.z + lookDir.z * rayDist,
+  };
+  const hit = traceSegmentWorld(camPos, farEnd, 0.08, world, destroyedProps, wards);
+  let tx, tz;
+  let outOfRange = false;
+
+  if (hit) {
+    tx = hit.x;
+    tz = hit.z;
+    const distFromCaster = Math.hypot(tx - state.x, tz - state.z);
+    if (distFromCaster > maxRange) {
+      outOfRange = true;
+      const s = maxRange / distFromCaster;
+      tx = state.x + (tx - state.x) * s;
+      tz = state.z + (tz - state.z) * s;
+    }
+  } else {
+    // Looking above horizon: project forward along lookDir XZ up to defaultDist or maxRange
+    const hLen = Math.hypot(lookDir.x, lookDir.z);
+    const fx = hLen > 0.01 ? lookDir.x / hLen : -Math.sin(state.yaw);
+    const fz = hLen > 0.01 ? lookDir.z / hLen : -Math.cos(state.yaw);
+    const dist = defaultDist ? Math.min(maxRange, Math.max(defaultDist, maxRange * 0.85)) : maxRange;
+    outOfRange = lookDir.y > 0.05;
+    tx = state.x + fx * dist;
+    tz = state.z + fz * dist;
+  }
+
+  // Ensure placement is at least 1.4m from caster for wall/ward slabs unless Healing Spring
+  if (defaultDist && defaultDist >= 2.8) {
+    const dC = Math.hypot(tx - state.x, tz - state.z);
+    if (dC < 1.6) {
+      const sinY = Math.sin(state.yaw);
+      const cosY = Math.cos(state.yaw);
+      tx = state.x - sinY * defaultDist;
+      tz = state.z - cosY * defaultDist;
+    }
+  }
+
+  tx = clamp(tx, -bounds.halfSize + 4, bounds.halfSize - 4);
+  tz = clamp(tz, -bounds.halfSize + 4, bounds.halfSize - 4);
+  const ty = getTerrainHeight(tx, tz, world.seed, world.mode || 'pvp');
+  return { x: tx, y: ty, z: tz, outOfRange };
+}
+
+export function computeArcLaunchVelocity(shotDir, speed, upBoost = 4.2) {
+  return {
+    vx: shotDir.x * speed,
+    vy: shotDir.y * speed + upBoost,
+    vz: shotDir.z * speed,
+  };
 }

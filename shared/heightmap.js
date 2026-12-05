@@ -37,24 +37,43 @@ export function fbm2D(x, z, seed, octaves = 4) {
   return value / norm;
 }
 
-export function getTerrainHeight(x, z, seed) {
+export function getTerrainHeight(x, z, seed, mode = 'pvp') {
+  if (mode === 'knockback') {
+    const dist = Math.hypot(x, z);
+    const plateauR = 26.8;
+    const dropSpan = 2.6;
+    const topY = 6.0;
+    const chasmY = -2.8;
+    const micro = Math.sin(x * 0.25) * Math.cos(z * 0.25) * 0.08;
+    if (dist <= plateauR) {
+      return topY + (dist > 7.5 ? micro : 0);
+    }
+    if (dist >= plateauR + dropSpan) {
+      return chasmY;
+    }
+    const t = smoothstep((dist - plateauR) / dropSpan);
+    return topY + (chasmY - topY) * t;
+  }
+
   // Broad rolling hills + subtle medium undulation
   const broad = fbm2D(x * 0.011, z * 0.011, seed, 3) * 5.6;
   const medium = fbm2D(x * 0.028, z * 0.028, seed + 77, 2) * 1.2;
-  // Gentle bowl rise near the outer edges (>86m) so the boundary feels natural
+  // Gentle bowl rise near the outer edges (>86m standard, >45m compact prophunt)
   const dist = Math.hypot(x, z);
-  const rim = dist > 86 ? ((dist - 86) * 0.16) : 0;
+  const rimStart = mode === 'prophunt' ? 45 : 86;
+  const rimSlope = mode === 'prophunt' ? 0.28 : 0.16;
+  const rim = dist > rimStart ? ((dist - rimStart) * rimSlope) : 0;
   // Flatten slightly near the very center (0,0) for the central Well arena
   const centerFlatten = Math.min(1, Math.max(0.25, dist / 20));
   return (broad + medium) * centerFlatten + rim;
 }
 
-export function getTerrainNormal(x, z, seed, out = { x: 0, y: 1, z: 0 }) {
+export function getTerrainNormal(x, z, seed, out = { x: 0, y: 1, z: 0 }, mode = 'pvp') {
   const eps = 0.4;
-  const hL = getTerrainHeight(x - eps, z, seed);
-  const hR = getTerrainHeight(x + eps, z, seed);
-  const hD = getTerrainHeight(x, z - eps, seed);
-  const hU = getTerrainHeight(x, z + eps, seed);
+  const hL = getTerrainHeight(x - eps, z, seed, mode);
+  const hR = getTerrainHeight(x + eps, z, seed, mode);
+  const hD = getTerrainHeight(x, z - eps, seed, mode);
+  const hU = getTerrainHeight(x, z + eps, seed, mode);
 
   const nx = hL - hR;
   const ny = 2 * eps;

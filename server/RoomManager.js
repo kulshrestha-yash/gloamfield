@@ -23,16 +23,27 @@ export class RoomManager {
     return 'GLOA';
   }
 
-  createRoom(playerId, name, ws, killTarget, debugMode = false) {
+  createRoom(
+    playerId,
+    name,
+    ws,
+    killTarget,
+    debugMode = false,
+    mode = 'pvp',
+    skin = 'default',
+    bestOf = CONFIG.knockback.defaultBestOf,
+    difficulty = CONFIG.horde.defaultDifficulty,
+    element = 'fire'
+  ) {
     this.leaveCurrent(playerId);
     const code = this.generateCode();
-    const room = new GameRoom(code, playerId, killTarget, debugMode);
+    const room = new GameRoom(code, playerId, killTarget, debugMode, mode, bestOf, difficulty);
     room.onEmpty = (emptyCode) => {
       this.rooms.delete(emptyCode);
     };
     this.rooms.set(code, room);
     this.playerRoom.set(playerId, room);
-    room.addPlayer(playerId, name, ws);
+    room.addPlayer(playerId, name, ws, skin, element);
 
     if (debugMode) {
       room.startMatch(playerId);
@@ -40,7 +51,7 @@ export class RoomManager {
     return room;
   }
 
-  joinRoom(codeRaw, playerId, name, ws) {
+  joinRoom(codeRaw, playerId, name, ws, skin = 'default', element = 'fire') {
     const code = String(codeRaw || '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) {
@@ -54,7 +65,7 @@ export class RoomManager {
     }
     this.leaveCurrent(playerId);
     this.playerRoom.set(playerId, room);
-    room.addPlayer(playerId, name, ws);
+    room.addPlayer(playerId, name, ws, skin, element);
     return room;
   }
 

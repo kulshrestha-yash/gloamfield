@@ -23,18 +23,37 @@ export class ClientPrediction {
       dashTimer: 0,
       dashVx: 0,
       dashVz: 0,
+      knockbackTimer: 0,
       alive: true,
       hp: CONFIG.player.maxHp,
       gloam: CONFIG.player.respawnGloam,
       shield: false,
+      stoneShieldHp: 0,
+      burn: false,
+      slow: false,
+      speedBoost: false,
+      dmgReduct: false,
+      speedMult: 1.0,
+      downed: false,
+      downedTimer: 0,
+      reviveProgress: 0,
+      knockbackPct: 0,
+      roundWins: 0,
+      wardBraced: false,
+      role: 'none',
+      disguise: null,
+      frog: false,
+      skin: 'default',
+      element: 'fire',
+      pendingElement: null,
       kills: 0,
       deaths: 0,
       cooldowns: {},
     };
   }
 
-  applyLocalInput(input, dt, world, destroyedProps, wards) {
-    if (!this.state.alive || !world) return;
+  applyLocalInput(input, dt, world, destroyedProps, wards, frozen = false) {
+    if (!this.state.alive || this.state.downed || frozen || !world) return;
     this.pendingInputs.push({ input, dt });
     if (this.pendingInputs.length > 90) {
       this.pendingInputs.shift();
@@ -42,7 +61,7 @@ export class ClientPrediction {
     stepPlayerMovement(this.state, input, dt, world, destroyedProps, wards);
   }
 
-  reconcile(serverPlayer, world, destroyedProps, wards) {
+  reconcile(serverPlayer, world, destroyedProps, wards, frozen = false) {
     if (!serverPlayer || !world) return;
 
     const prevX = this.state.x;
@@ -53,15 +72,37 @@ export class ClientPrediction {
     this.state.gloam = serverPlayer.gloam;
     this.state.alive = serverPlayer.alive;
     this.state.shield = serverPlayer.shield;
+    this.state.stoneShieldHp = serverPlayer.stoneShieldHp || 0;
+    this.state.burn = !!serverPlayer.burn;
+    this.state.slow = !!serverPlayer.slow;
+    this.state.speedBoost = !!serverPlayer.speedBoost;
+    this.state.dmgReduct = !!serverPlayer.dmgReduct;
+    this.state.speedMult = serverPlayer.speedMult || 1.0;
+    this.state.downed = !!serverPlayer.downed;
+    this.state.downedTimer = serverPlayer.downedTimer || 0;
+    this.state.reviveProgress = serverPlayer.reviveProgress || 0;
+    this.state.knockbackPct = serverPlayer.knockbackPct || 0;
+    this.state.knockbackTimer = serverPlayer.kbTimer || 0;
+    this.state.roundWins = serverPlayer.roundWins || 0;
+    this.state.wardBraced = !!serverPlayer.wardBraced;
+    this.state.role = serverPlayer.role || 'none';
+    this.state.disguise = serverPlayer.disguise || null;
+    this.state.frog = !!serverPlayer.frog;
+    this.state.skin = serverPlayer.skin || 'default';
+    this.state.element = serverPlayer.element || 'fire';
+    this.state.pendingElement = serverPlayer.pendingElement || null;
     this.state.kills = serverPlayer.kills;
     this.state.deaths = serverPlayer.deaths;
     this.state.cooldowns = serverPlayer.cd || {};
 
-    if (!serverPlayer.alive) {
+    if (!serverPlayer.alive || serverPlayer.downed || frozen) {
       this.pendingInputs = [];
       this.state.x = serverPlayer.x;
       this.state.y = serverPlayer.y;
       this.state.z = serverPlayer.z;
+      this.state.vx = serverPlayer.vx;
+      this.state.vy = serverPlayer.vy;
+      this.state.vz = serverPlayer.vz;
       return;
     }
 
@@ -78,10 +119,12 @@ export class ClientPrediction {
       shoulder: serverPlayer.shoulder,
       crouching: serverPlayer.crouching,
       attuning: serverPlayer.attuning,
-      grounded: Math.abs(serverPlayer.vy) < 0.05,
+      grounded: Math.abs(serverPlayer.vy) < 0.05 && (serverPlayer.kbTimer || 0) <= 0,
       dashTimer: 0,
       dashVx: 0,
       dashVz: 0,
+      knockbackTimer: serverPlayer.kbTimer || 0,
+      speedMult: this.state.speedMult || 1.0,
     };
 
     const ackSeq = serverPlayer.seq || 0;
@@ -91,9 +134,10 @@ export class ClientPrediction {
       stepPlayerMovement(authState, item.input, item.dt, world, destroyedProps, wards);
     }
 
-    // Smoothly absorb minor reconciliation error; snap if large (e.g. Windstep dash or respawn)
+    // Smoothly absorb minor reconciliation error; snap if large (e.g. Windstep dash, Knockback launch, or respawn)
     const err = Math.hypot(authState.x - prevX, authState.y - prevY, authState.z - prevZ);
-    if (err > 2.2) {
+    const snapThreshold = world.mode === 'knockback' ? 1.35 : 2.2;
+    if (err > snapThreshold) {
       this.state.x = authState.x;
       this.state.y = authState.y;
       this.state.z = authState.z;
@@ -105,6 +149,7 @@ export class ClientPrediction {
     this.state.vx = authState.vx;
     this.state.vy = authState.vy;
     this.state.vz = authState.vz;
+    this.state.knockbackTimer = authState.knockbackTimer;
     this.state.grounded = authState.grounded;
     this.state.crouching = authState.crouching;
     this.state.attuning = authState.attuning;

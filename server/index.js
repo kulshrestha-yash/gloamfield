@@ -19,6 +19,7 @@ const app = express();
 
 app.use('/shared', express.static(path.join(ROOT_DIR, 'shared')));
 app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules/three/build')));
+app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules/three/examples/jsm')));
 app.use('/', express.static(path.join(ROOT_DIR, 'client')));
 
 app.get('/health', (_req, res) => {
@@ -44,14 +45,55 @@ wss.on('connection', (ws) => {
 
     switch (msg.type) {
       case MSG.CREATE_ROOM:
-        roomManager.createRoom(playerId, msg.name, ws, msg.killTarget, !!msg.debug);
+        roomManager.createRoom(
+          playerId,
+          msg.name,
+          ws,
+          msg.killTarget,
+          !!msg.debug,
+          msg.mode,
+          msg.skin,
+          msg.bestOf,
+          msg.difficulty,
+          msg.element
+        );
         break;
       case MSG.JOIN_ROOM:
-        roomManager.joinRoom(msg.code, playerId, msg.name, ws);
+        roomManager.joinRoom(msg.code, playerId, msg.name, ws, msg.skin, msg.element);
         break;
       case MSG.SET_KILL_TARGET: {
         const room = roomManager.getRoom(playerId);
         if (room) room.setKillTarget(playerId, msg.killTarget);
+        break;
+      }
+      case MSG.SET_MODE: {
+        const room = roomManager.getRoom(playerId);
+        if (room) room.setMode(playerId, msg.mode, msg.bestOf, msg.difficulty);
+        break;
+      }
+      case MSG.SET_SKIN: {
+        const room = roomManager.getRoom(playerId);
+        if (room) room.setSkin(playerId, msg.skin);
+        break;
+      }
+      case MSG.SET_ELEMENT: {
+        const room = roomManager.getRoom(playerId);
+        if (room) room.setElement(playerId, msg.element);
+        break;
+      }
+      case MSG.MORPH_PROP: {
+        const room = roomManager.getRoom(playerId);
+        if (room) room.handleMorphProp(playerId);
+        break;
+      }
+      case MSG.TRIGGER_PROPOSE: {
+        const room = roomManager.getRoom(playerId);
+        if (room) room.handleTriggerPropose(playerId);
+        break;
+      }
+      case MSG.PROPOSAL_CHOICE: {
+        const room = roomManager.getRoom(playerId);
+        if (room) room.handleProposalChoice(playerId, msg.choice);
         break;
       }
       case MSG.START_MATCH: {
